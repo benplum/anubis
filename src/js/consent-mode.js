@@ -308,6 +308,118 @@ function applyTalkFurther(consent) {
   }
 }
 
+// HubSpot only takes consent from `_hsp` with its own banner turned off, and that flag
+// must be set before HubSpot's banner code loads, so it is set with the first signal.
+// `_hsp` is a queue HubSpot replays on load, so HubSpot may load before or after Anubis.
+function applyHubSpot(consent) {
+  window.disableHubSpotCookieBanner = true;
+  window._hsp = window._hsp || [];
+  window._hsp.push(['setHubSpotConsent', {
+    analytics: consent.analytics_storage === 'granted',
+    advertisement: consent.ad_storage === 'granted',
+    functionality: consent.functionality_storage === 'granted',
+  }]);
+}
+
+// WP Consent API category -> Google consent key. `functional` is WordPress's necessary
+// category and is always allowed.
+const WP_CONSENT_KEYS = {
+  preferences: 'functionality_storage',
+  statistics: 'analytics_storage',
+  'statistics-anonymous': 'analytics_storage',
+  marketing: 'ad_storage',
+};
+
+let wpConsent = null;
+let wpPending = false;
+let wpTypeDefined = false;
+
+function sendWpConsent() {
+  if (typeof window.wp_set_consent !== 'function') {
+    return false;
+  }
+  Object.keys(wpConsent).forEach((category) => {
+    try {
+      window.wp_set_consent(category, wpConsent[category]);
+    } catch (error) {
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('[Anubis] wp_set_consent failed', error);
+      }
+    }
+  });
+  return true;
+}
+
+// wp-consent-api.js usually loads in the footer, after Anubis, and declares
+// `wp_set_consent` as a global function (which replaces any trap), so the choice is
+// retried at DOMContentLoaded and load. The consent type is a plain global that
+// WordPress plugins read when they check consent, so it is set immediately.
+function applyWpConsentApi(consent, options) {
+  window.wp_consent_type = options.defaultMode === 'opt-out' ? 'optout' : 'optin';
+  if (!wpTypeDefined && typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+    wpTypeDefined = true;
+    document.dispatchEvent(new CustomEvent('wp_consent_type_defined'));
+  }
+
+  wpConsent = { functional: 'allow' };
+  Object.keys(WP_CONSENT_KEYS).forEach((category) => {
+    wpConsent[category] = consent[WP_CONSENT_KEYS[category]] === 'granted' ? 'allow' : 'deny';
+  });
+
+  if (sendWpConsent()) {
+    wpPending = false;
+    return;
+  }
+  if (!wpPending && typeof document !== 'undefined') {
+    wpPending = true;
+    const retry = () => {
+      if (wpPending && sendWpConsent()) {
+        wpPending = false;
+      }
+    };
+    document.addEventListener('DOMContentLoaded', retry, { once: true });
+    window.addEventListener('load', retry, { once: true });
+  }
+}
+
+let tiktokHeld = false;
+let tiktokGranted = false;
+
+// The TikTok snippet keeps an existing `window.ttq` (`w[t] = w[t] || []`) and its loader
+// replays queued `[method, ...args]` entries, so calls are queued in the same shape when
+// the pixel (or a snippet without the consent methods in `ttq.methods`) isn't ready.
+function callTikTok(method) {
+  const ttq = window.ttq;
+  if (ttq && typeof ttq[method] === 'function') {
+    ttq[method]();
+    return;
+  }
+  window.ttq = ttq || [];
+  if (typeof window.ttq.push === 'function') {
+    window.ttq.push([method]);
+  }
+}
+
+// TikTok's Cookie Consent Mode wants holdConsent before ttq.load(). While held, the pixel
+// sends nothing and grantConsent later sends the held events (so a grant mid-page still
+// records the page view), whereas revokeConsent discards them. Denied consent therefore
+// stays on hold, and revokeConsent is only sent when a grant is withdrawn on this page.
+// Hold and revoke both still set the _ttp ID cookie unless cookies are disabled.
+function applyTikTok(consent) {
+  if (!tiktokHeld) {
+    tiktokHeld = true;
+    callTikTok('holdConsent');
+  }
+  const granted = consent.ad_storage === 'granted';
+  callTikTok(granted ? 'enableCookie' : 'disableCookie');
+  if (granted) {
+    callTikTok('grantConsent');
+  } else if (tiktokGranted) {
+    callTikTok('revokeConsent');
+  }
+  tiktokGranted = granted;
+}
+
 function applyIntegrations(command, consent, options) {
   const integrations = options && options.integrations ? options.integrations : {};
   if (integrations.microsoftUet === true) {
@@ -321,6 +433,15 @@ function applyIntegrations(command, consent, options) {
   }
   if (integrations.talkFurther === true) {
     applyTalkFurther(consent);
+  }
+  if (integrations.hubspot === true) {
+    applyHubSpot(consent);
+  }
+  if (integrations.wpConsentApi === true) {
+    applyWpConsentApi(consent, options);
+  }
+  if (integrations.tiktokPixel === true) {
+    applyTikTok(consent);
   }
 }
 

@@ -80,6 +80,9 @@ export const DEFAULT_OPTIONS = {
     metaPixel: false,
     microsoftClarity: false,
     talkFurther: false,
+    hubspot: false,
+    wpConsentApi: false,
+    tiktokPixel: false,
   },
   //
   defaultMode: 'opt-in',

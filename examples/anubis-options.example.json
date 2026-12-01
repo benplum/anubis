@@ -15,7 +15,10 @@
     "microsoftUet": false,
     "metaPixel": false,
     "microsoftClarity": false,
-    "talkFurther": false
+    "talkFurther": false,
+    "hubspot": false,
+    "wpConsentApi": false,
+    "tiktokPixel": false
   },
   "defaultMode": "opt-out",
   "respectPrivacySignal": true,

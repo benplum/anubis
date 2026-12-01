@@ -137,7 +137,7 @@ Common options:
 - Categories/mapping: `categories`, `consentMapping`
 - UI/i18n: `links`, `actions`, `equalButtons`, `localeActive`, `localeFallback`, `i18n.locales`
 - Google/GTM: `dataLayerName`, `adsDataRedaction`, `urlPassthrough`, `completeConsentKeys`
-- Vendor integrations: `integrations.microsoftUet`, `integrations.metaPixel`, `integrations.microsoftClarity`, `integrations.talkFurther`
+- Vendor integrations: `integrations.microsoftUet`, `integrations.metaPixel`, `integrations.microsoftClarity`, `integrations.talkFurther`, `integrations.hubspot`, `integrations.wpConsentApi`, `integrations.tiktokPixel`
 - Region: `region`, `regionResolver`, `regionTimeout`, `regionCache`, `regionKey`, `regionDuration`, `regionOverrides`
 
 `defaultMode` baseline behavior: `opt-out` starts consent keys as `granted`, while `opt-in` starts as `denied` (required categories are still forced to granted).
@@ -158,7 +158,7 @@ The region lookup starts once `<body>` exists, so the update arrives roughly `ti
 
 The region is cached for `regionDuration` days (`regionCache: true`). With `regionCache: false`, every page load goes through this pending path.
 
-Settings that apply to the default (`adsDataRedaction`, `urlPassthrough`, `integrations.microsoftUet`) may be set inside `regionOverrides`; when only the resolved region enables them they are sent just before the region update. `integrations.microsoftClarity` and `integrations.talkFurther` may also be set there; they are first sent with the region update.
+Settings that apply to the default (`adsDataRedaction`, `urlPassthrough`, `integrations.microsoftUet`) may be set inside `regionOverrides`; when only the resolved region enables them they are sent just before the region update. `integrations.microsoftClarity`, `integrations.talkFurther`, `integrations.hubspot`, `integrations.wpConsentApi` and `integrations.tiktokPixel` may also be set there; they are first sent with the region update. That is too late for HubSpot's banner flag and TikTok's hold when those scripts load first, so enable `hubspot` and `tiktokPixel` in the base options where possible.
 
 `stylesTimeout` controls the maximum wait (in milliseconds) for a linked theme stylesheet before allowing banner display. Default is `5000`; after that the banner is shown even if the stylesheet has not loaded, so a stalled request can never hide it. `0` waits indefinitely.
 
@@ -375,16 +375,22 @@ window.ConsentOptions = {
     metaPixel: true,        // Meta Pixel fbq('consent', 'grant' | 'revoke')
     microsoftClarity: true, // Microsoft Clarity clarity('consentv2', ...)
     talkFurther: true,      // TalkFurther FurtherSiteManager.setConsent(...)
+    hubspot: true,          // HubSpot _hsp.push(['setHubSpotConsent', ...])
+    wpConsentApi: true,     // WordPress WP Consent API wp_set_consent(...)
+    tiktokPixel: true,      // TikTok Pixel ttq.holdConsent() / grantConsent() / revokeConsent()
   },
 };
 ```
 
-UET and Meta follow `ad_storage` (the `marketing` category by default); Clarity follows `ad_storage` and `analytics_storage`; TalkFurther follows `functionality_storage`, `analytics_storage` and `ad_storage`. All are sent alongside every Google default/update, so no site markup changes are needed.
+UET and Meta follow `ad_storage` (the `marketing` category by default); Clarity follows `ad_storage` and `analytics_storage`; TalkFurther, HubSpot and the WP Consent API follow `functionality_storage`, `analytics_storage` and `ad_storage`; TikTok follows `ad_storage`. All are sent alongside every Google default/update, so no site markup changes are needed.
 
 - **Microsoft UET** receives `uetq.push('consent', 'default' | 'update', { ad_storage })`. UET Consent Mode only supports `ad_storage`. Required by Microsoft Advertising for EEA/UK/CH traffic.
 - **Meta Pixel** receives `fbq('consent', ...)`. Meta needs it before `fbq('init')`. When the pixel loads after Anubis (including via GTM), Anubis detects the pixel snippet's `window.fbq` assignment and queues the consent call ahead of `init`. If the pixel is placed before Anubis, the consent call still arrives but after `init`, so load Anubis first. GTM's Meta Pixel community template has not been verified with this; test it in GTM Preview (confirm `fbq` exists and the `consent` call precedes `init`) before enabling `metaPixel` on a site that uses it.
 - **Microsoft Clarity** receives `clarity('consentv2', { ad_Storage, analytics_Storage })` (note Clarity's capital `S`), mapped from `ad_storage` and `analytics_storage`. A key with no category is sent as `denied`. If `window.clarity` does not exist yet, Anubis creates the same queue stub as Clarity's snippet, which Clarity keeps and replays when it loads, so Clarity may load before or after Anubis (directly or via GTM).
 - **TalkFurther** receives `FurtherSiteManager.setConsent({ functional, analytics, advertising })`, mapped from `functionality_storage`, `analytics_storage` and `ad_storage` (the `preferences`, `analytics` and `marketing` categories by default). All three are always sent as Booleans; a key with no category is sent as `false`. Further only creates `window.FurtherSiteManager` at `DOMContentLoaded` or later, so Anubis traps that assignment and reports the latest choice to the new instance, which applies it when Further finishes initializing. TalkFurther has no built-in bridge for Anubis, so enable this on any site that turns on Further's Consent-Required Mode (Dashboard > Settings > Web Assistant > Visitor Consent); with that mode on and no reported choice, Further withholds all three categories even for visitors who accept. Don't gate the Further script behind a category, or it can't receive the choice. Further honors Global Privacy Control on its own, and an explicit `false` withholds a category even with Consent-Required Mode off.
+- **HubSpot** receives `_hsp.push(['setHubSpotConsent', { analytics, advertisement, functionality }])`, mapped from `analytics_storage`, `ad_storage` and `functionality_storage`. HubSpot only accepts this with its own cookie banner disabled, so Anubis also sets `window.disableHubSpotCookieBanner = true`; HubSpot requires that flag before its banner code loads, so load Anubis before the HubSpot tracking code. `_hsp` is a queue HubSpot replays on load, so HubSpot may load before or after Anubis. HubSpot does not store this choice; Anubis re-sends it on every page.
+- **WP Consent API** (WordPress) receives `wp_set_consent(category, 'allow' | 'deny')` for `preferences` (`functionality_storage`), `statistics` and `statistics-anonymous` (`analytics_storage`) and `marketing` (`ad_storage`); `functional` is always `allow`. Anubis also sets `window.wp_consent_type` (`optin` or `optout` from `defaultMode`) and dispatches `wp_consent_type_defined`. The WP Consent API plugin's script usually loads in the footer, after Anubis, so the choice is re-sent at `DOMContentLoaded` and `load` if `wp_set_consent` is not defined yet; a script delayed past `load` (for example by a "delay JS" optimization) misses the first page's choice until the visitor changes it, so exclude `wp-consent-api.js` from delay. Every category is set explicitly, so plugins checking consent in the browser get the right answer under either consent type. PHP-side checks (`wp_has_consent()` on the server) read the same `wp_consent_*` cookies but also need the consent type from the `wp_get_consent_type` filter, which Anubis cannot set; add `add_filter( 'wp_get_consent_type', fn() => 'optin' );` (or `'optout'`) to the theme or an mu-plugin.
+- **TikTok Pixel** receives `ttq.holdConsent()` with the first signal, then `ttq.enableCookie()` + `ttq.grantConsent()` when `ad_storage` is granted or `ttq.disableCookie()` when denied. While held, the pixel sends nothing; a later grant on the same page sends the held events, so a visitor who accepts mid-page still records the page view. `ttq.revokeConsent()` (which discards held events) is only sent when a grant is withdrawn on the page. TikTok sets its `_ttp` ID cookie even while held or revoked unless cookies are disabled, which is why `disableCookie` is sent. If `window.ttq` does not exist yet, Anubis creates the queue TikTok's snippet keeps (`w[t] = w[t] || []`), so the calls land before `ttq.load()` even with an older snippet that lacks the consent methods. Turn on Cookie Consent Mode for the pixel in TikTok Events Manager, or TikTok ignores these calls. TikTok's GTM template has not been verified with this; test it in GTM Preview before enabling `tiktokPixel` on a site that uses it.
 
 ### Equal button prominence
 
@@ -446,7 +452,6 @@ The helper shows a floating bottom-right panel with:
 - `examples/region-resolver.example.js` (resolver + region overrides)
 - `examples/us-state-overrides.example.js` (US + state-level overrides)
 - `examples/opt-out-except-eu-ca.example.js` (safe fallback model: default opt-in, opt-out for non-EU/non-CA)
-- `examples/hubspot-consent-bridge.example.js` (bridge function: maps Anubis consent state to `window._hsp.push(['setHubSpotConsent', ...])`)
 
 ## Demo
 
@@ -477,6 +482,11 @@ Demo pages (`index`, `preview`, `configurator`) use Bulma CSS from CDN for basel
 - Third-party and HttpOnly cookies cannot be reliably cleared by client JS.
 
 ## Changelog
+
+### v1.6.0
+
+- New opt-in vendor integrations: HubSpot (`integrations.hubspot`), WordPress WP Consent API (`integrations.wpConsentApi`) and TikTok Pixel (`integrations.tiktokPixel`).
+- Removed `examples/hubspot-consent-bridge.example.js`; use `integrations.hubspot` instead.
 
 ### v1.5.0
 

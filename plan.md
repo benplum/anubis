@@ -72,3 +72,16 @@ Nice-to-have (phase 2)
 
 * Optional category-specific cookie registry configured by implementer for more targeted revoke cleanup.
 * Optional debug mode for verbose consent-state and script-gating logs.
+
+Vendor integrations roadmap
+
+Shipped: Microsoft UET, Meta Pixel, Microsoft Clarity, TalkFurther (v1.5.0); HubSpot, WP Consent API, TikTok Pixel (v1.6.0).
+
+Next (only when a client site uses them; verify each API against current vendor docs and a real install before building):
+
+* Mixpanel: `mixpanel.opt_in_tracking()` / `mixpanel.opt_out_tracking()`, from `analytics_storage`.
+* PostHog: `posthog.opt_in_capturing()` / `posthog.opt_out_capturing()`, from `analytics_storage`.
+* Amplitude: `amplitude.setOptOut(true | false)`, from `analytics_storage`.
+* Matomo: `_paq.push(['requireConsent'])` before tracking, then `['setConsentGiven']` / `['forgetConsentGiven']` (or the cookie-consent variants), from `analytics_storage`.
+
+No browser consent API (cannot be integrated; gate via GTM consent settings or `data-consent-category`): LinkedIn Insight, Pinterest, Snap, Hotjar, MNTN, The Trade Desk, CallTrackingMetrics.
