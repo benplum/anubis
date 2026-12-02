@@ -1,0 +1,1 @@
+(()=>{function i(o){let t=window.posthog;if(t&&typeof t[o]=="function"){t[o]();return}window.posthog=t||[],typeof window.posthog.push=="function"&&window.posthog.push([o])}function p(o){i(o.analytics_storage==="granted"?"opt_in_capturing":"opt_out_capturing")}var n={id:"posthog",apply(o,t){p(t)}};(window.AnubisIntegrations=window.AnubisIntegrations||[]).push(n);})();

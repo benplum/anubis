@@ -1,0 +1,1 @@
+(()=>{var o=!1;function s(t,e){window.uetq=window.uetq||[];let n={ad_storage:e.ad_storage==="granted"?"granted":"denied"};!o&&(o=!0,window.uetq.push("consent","default",n),t==="default")||window.uetq.push("consent",t,n)}var i={id:"microsoftUet",apply(t,e){s(t,e)}};(window.AnubisIntegrations=window.AnubisIntegrations||[]).push(i);})();

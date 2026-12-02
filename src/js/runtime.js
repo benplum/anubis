@@ -231,7 +231,11 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
   // nothing. While the region is pending the resolved rules may still change it.
   const signaledGoogleState = toGoogleConsent(state, options.consentMapping);
   const storedIsFinal = hasStoredConsent && !early.regionPending;
-  applyDefaultConsent(signaledGoogleState, storedIsFinal ? { ...options, waitForUpdate: null } : options);
+  applyDefaultConsent(
+    signaledGoogleState,
+    storedIsFinal ? { ...options, waitForUpdate: null } : options,
+    { decided: hasStoredConsent || privacySignalApplied },
+  );
   watchDataLayerDuringParse();
 
   const scriptGate = createScriptGate(
@@ -250,7 +254,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     privacySignalType = privacySignalApplied ? initial.privacySignal.type : '';
 
     // Always update, even when unchanged: it releases tags held by wait_for_update.
-    applyUpdatedConsent(toGoogleConsent(state, options.consentMapping), options);
+    applyUpdatedConsent(toGoogleConsent(state, options.consentMapping), options, { source: 'region', userChoice: false, decided: hasStoredConsent || privacySignalApplied });
     scriptGate.refresh();
   }
 
@@ -337,7 +341,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     let googleState;
     if (changed) {
       googleState = toGoogleConsent(state, options.consentMapping);
-      applyUpdatedConsent(googleState, options);
+      applyUpdatedConsent(googleState, options, { source: 'privacy-signal', userChoice: false, decided: true });
       scriptGate.refresh();
       ui.updateFromState(state);
     }
@@ -383,7 +387,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     );
 
     const googleState = toGoogleConsent(state, options.consentMapping);
-    applyUpdatedConsent(googleState, options);
+    applyUpdatedConsent(googleState, options, { source, userChoice: true, decided: true });
 
     emitConsentEvent('consent:updated', {
       source,
@@ -425,7 +429,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     state = next.state;
 
     const resetGoogleState = toGoogleConsent(state, options.consentMapping);
-    applyUpdatedConsent(resetGoogleState, options);
+    applyUpdatedConsent(resetGoogleState, options, { source: 'reset', userChoice: false, decided: privacySignalApplied });
     scriptGate.refresh();
     ui.updateFromState(state);
     ui.showBanner(!hasStoredConsent || privacySignalApplied);

@@ -75,13 +75,27 @@ Nice-to-have (phase 2)
 
 Vendor integrations roadmap
 
-Shipped: Microsoft UET, Meta Pixel, Microsoft Clarity, TalkFurther (v1.5.0); HubSpot, WP Consent API, TikTok Pixel (v1.6.0).
+Shipped: Microsoft UET, Meta Pixel, Microsoft Clarity, TalkFurther (v1.5.0); HubSpot, WP Consent API, TikTok Pixel (v1.6.0); Mixpanel, PostHog, Amplitude, Matomo, Heap, FullStory, Segment, Adobe Web SDK, Intercom, Pinterest Tag, Shopify Customer Privacy (v1.7.0).
 
-Next (only when a client site uses them; verify each API against current vendor docs and a real install before building):
+Integrations are separate modules (v1.7.0): full builds include all of them, core builds none, and `dist/js/integrations/{id}.js` adds one to a core build through `window.AnubisIntegrations`. Privacy Authenticator composes per-property scripts from the core build plus the enabled files, and reads `dist/integrations.json` for settings labels and cookie/script detection.
 
-* Mixpanel: `mixpanel.opt_in_tracking()` / `mixpanel.opt_out_tracking()`, from `analytics_storage`.
-* PostHog: `posthog.opt_in_capturing()` / `posthog.opt_out_capturing()`, from `analytics_storage`.
-* Amplitude: `amplitude.setOptOut(true | false)`, from `analytics_storage`.
-* Matomo: `_paq.push(['requireConsent'])` before tracking, then `['setConsentGiven']` / `['forgetConsentGiven']` (or the cookie-consent variants), from `analytics_storage`.
+Adding an integration:
 
-No browser consent API (cannot be integrated; gate via GTM consent settings or `data-consent-category`): LinkedIn Insight, Pinterest, Snap, Hotjar, MNTN, The Trade Desk, CallTrackingMetrics.
+* Write `src/js/integrations/{module}.js` exporting `{ id, apply(command, consent, options) }`. It must work whether the vendor loads before or after Anubis (queue stub, assignment trap, or retry), and must not depend on other integrations.
+* Add it to `src/js/integrations/index.js` and `src/integrations.json` (same order; the build fails otherwise), with `detect` signatures and `setup` steps.
+* Add `integrations.{id}: false` to `DEFAULT_OPTIONS`, the README section and the example options.
+* Test it against the vendor's real script, both in the full build and as a standalone file with the core build.
+
+Next candidates (researched 2026-12-02 from vendor docs; build when a client site uses them, after testing against the vendor's real script as above):
+
+* Lucky Orange: `window.LOQ.push(['ready', LO => LO.privacy.setConsentStatus(true | false)])`; needs "Require Consent" on in Lucky Orange. Don't use `LO.privacy.optOut()` for a denial (it sets a 2-year opt-out cookie).
+* Zendesk Messaging: `zE('messenger:set', 'cookies', 'all' | 'functional' | 'none')`; 'none' hides the widget and clears its storage.
+* Klaviyo: `__kla_off=true` cookie before klaviyo.js loads (it still writes `__kla_id`, so opt-in sites must also block the script).
+* ActiveCampaign site tracking: `vgo('setTrackByDefault', false)` in the snippet, then `vgo('process', 'allowTracking')` on every page after consent (newer snippets may use `pgo`; unverified).
+* VWO: `VWO.init(1 | 2 | 3)` (accepted / pending / rejected) with "Cookie Consent: Partially Block" in VWO (source: VWO gists and CMP docs, not VWO's help center).
+* Optimizely Web: `{type: 'holdEvents'}` before the snippet, `{type: 'sendEvents'}` on consent (sets `optimizelyEndUserId` even while held; its `optOut` sets a 10-year cookie).
+* New Relic Browser (v1.303+): consent mode in New Relic, then `newrelic.consent(true | false)`.
+* Datadog RUM: `trackingConsent: 'not-granted'` at init, then `DD_RUM.setTrackingConsent('granted' | 'not-granted')` on every page.
+* LiveChat: no consent API, but `asyncInit` plus `LiveChatWidget.init()` can hold the widget until consent.
+
+Block instead (no browser consent API that stops tracking; verified from each script's source or docs unless marked): Reddit Pixel and X Pixel (their options only limit cookies or data use), LinkedIn Insight, Snap Pixel, Drift (retiring January 31, 2027), CallRail, Tawk.to, Tidio, Podium, Crazy Egg (its `startRecording` delay still sets cookies), Marketo Munchkin, Hotjar (no official API; unverified), and, unverified: MNTN, The Trade Desk, CallTrackingMetrics, Brevo, Mailchimp, Drip, Pardot.

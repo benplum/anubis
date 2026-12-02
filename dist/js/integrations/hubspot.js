@@ -1,0 +1,1 @@
+(()=>{function o(t){window.disableHubSpotCookieBanner=!0,window._hsp=window._hsp||[],window._hsp.push(["setHubSpotConsent",{analytics:t.analytics_storage==="granted",advertisement:t.ad_storage==="granted",functionality:t.functionality_storage==="granted"}])}var n={id:"hubspot",apply(t,i){o(i)}};(window.AnubisIntegrations=window.AnubisIntegrations||[]).push(n);})();

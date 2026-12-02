@@ -1,0 +1,1 @@
+(()=>{function e(n){let t=n.analytics_storage!=="granted",i=window.amplitude;if(i&&typeof i.setOptOut=="function"){i.setOptOut(t);return}window.amplitude=i||{_q:[],_iq:{}},Array.isArray(window.amplitude._q)&&window.amplitude._q.push({name:"setOptOut",args:[t]})}var a={id:"amplitude",apply(n,t){e(t)}};(window.AnubisIntegrations=window.AnubisIntegrations||[]).push(a);})();

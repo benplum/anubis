@@ -1,0 +1,476 @@
+{
+  "schema": 1,
+  "about": "Anubis vendor integrations. `id` is the ConsentOptions.integrations key and the standalone file dist/js/integrations/{id}.js. `detect` lists signs that the vendor runs on a site: first-party cookie names (`*` wildcard), script URL substrings, and localStorage keys (`*` wildcard). `consentKeys` are the Google consent keys the integration reads. `setup` lists steps outside Anubis that the integration needs.",
+  "integrations": [
+    {
+      "id": "microsoftUet",
+      "module": "microsoft-uet",
+      "name": "Microsoft UET",
+      "description": "Microsoft Advertising (Bing Ads) UET Consent Mode. Required by Microsoft for EEA, UK and Swiss traffic.",
+      "consentKeys": [
+        "ad_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "_uetsid",
+          "_uetvid",
+          "_uetmsclkid"
+        ],
+        "scripts": [
+          "bat.bing.com/bat.js"
+        ],
+        "storage": [
+          "_uetsid",
+          "_uetvid"
+        ]
+      },
+      "setup": []
+    },
+    {
+      "id": "metaPixel",
+      "module": "meta-pixel",
+      "name": "Meta Pixel",
+      "description": "Sends fbq('consent', 'grant' | 'revoke') before the pixel initializes.",
+      "consentKeys": [
+        "ad_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "_fbp",
+          "_fbc"
+        ],
+        "scripts": [
+          "connect.facebook.net/",
+          "/fbevents.js"
+        ],
+        "storage": []
+      },
+      "setup": [
+        "Load Anubis before the pixel. When the pixel loads through GTM's community template, confirm in GTM Preview that the consent call precedes init."
+      ]
+    },
+    {
+      "id": "microsoftClarity",
+      "module": "microsoft-clarity",
+      "name": "Microsoft Clarity",
+      "description": "Clarity consentv2 from the analytics and marketing categories.",
+      "consentKeys": [
+        "analytics_storage",
+        "ad_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "_clck",
+          "_clsk"
+        ],
+        "scripts": [
+          "clarity.ms/tag/"
+        ],
+        "storage": []
+      },
+      "setup": [
+        "Load Clarity once. When the UET tag's Clarity integration and a separate Clarity tag both run, the second start overrides the consent Anubis sent."
+      ]
+    },
+    {
+      "id": "talkFurther",
+      "module": "talk-further",
+      "name": "TalkFurther",
+      "description": "FurtherSiteManager.setConsent(...). Needed when the site turns on Further's Consent-Required Mode.",
+      "consentKeys": [
+        "functionality_storage",
+        "analytics_storage",
+        "ad_storage"
+      ],
+      "detect": {
+        "cookies": [],
+        "scripts": [
+          "talkfurther.com"
+        ],
+        "storage": [
+          "visitorUUID",
+          "further_consent:*"
+        ]
+      },
+      "setup": [
+        "Don't gate the Further script behind a category, or it can't receive the choice."
+      ]
+    },
+    {
+      "id": "hubspot",
+      "module": "hubspot",
+      "name": "HubSpot",
+      "description": "setHubSpotConsent from the analytics, marketing and preferences categories, with HubSpot's own banner turned off.",
+      "consentKeys": [
+        "analytics_storage",
+        "ad_storage",
+        "functionality_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "hubspotutk",
+          "__hstc",
+          "__hssc",
+          "__hssrc"
+        ],
+        "scripts": [
+          "js.hs-scripts.com/",
+          "js.hs-analytics.net/",
+          "js.hs-banner.com/"
+        ],
+        "storage": []
+      },
+      "setup": [
+        "Load Anubis before the HubSpot tracking code (HubSpot reads disableHubSpotCookieBanner when its banner loads)."
+      ]
+    },
+    {
+      "id": "wpConsentApi",
+      "module": "wp-consent-api",
+      "name": "WP Consent API",
+      "description": "WordPress WP Consent API: sets wp_consent_type and calls wp_set_consent for each category, for plugins that read it (Site Kit, WooCommerce and others).",
+      "consentKeys": [
+        "functionality_storage",
+        "analytics_storage",
+        "ad_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "wp_consent_*"
+        ],
+        "scripts": [
+          "/wp-content/plugins/wp-consent-api/"
+        ],
+        "storage": []
+      },
+      "setup": [
+        "Exclude wp-consent-api.js from \"delay JS\" optimizations.",
+        "For server-side consent checks, return the consent type from the wp_get_consent_type filter (Anubis cannot set it)."
+      ]
+    },
+    {
+      "id": "tiktokPixel",
+      "module": "tiktok-pixel",
+      "name": "TikTok Pixel",
+      "description": "TikTok Cookie Consent Mode: holdConsent, then grantConsent (with cookies enabled) or disableCookie, from the marketing category.",
+      "consentKeys": [
+        "ad_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "_ttp",
+          "_tt_enable_cookie",
+          "ttcsid",
+          "ttcsid_*"
+        ],
+        "scripts": [
+          "analytics.tiktok.com/i18n/pixel/"
+        ],
+        "storage": []
+      },
+      "setup": [
+        "Turn on Cookie Consent Mode for the pixel in TikTok Events Manager.",
+        "When the pixel loads through GTM's TikTok template, test it in GTM Preview."
+      ]
+    },
+    {
+      "id": "mixpanel",
+      "module": "mixpanel",
+      "name": "Mixpanel",
+      "description": "opt_in_tracking / opt_out_tracking from the analytics category, without deleting Mixpanel profiles or tracking $opt_in events.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "mp_*_mixpanel",
+          "__mp_opt_in_out_*"
+        ],
+        "scripts": [
+          "cdn.mxpnl.com/libs/mixpanel"
+        ],
+        "storage": [
+          "mp_*_mixpanel",
+          "__mp_opt_in_out_*"
+        ]
+      },
+      "setup": [
+        "Mixpanel must be on window.mixpanel (the standard snippet; an npm bundle must assign it).",
+        "Opt-out sites need no Mixpanel config. With it unchanged, a denied visitor's page view is held in localStorage (not sent) until they accept.",
+        "Opt-in sites: init with consent_mode: 'require_consent' so Mixpanel stores nothing before consent. The page view recorded before Anubis's opt-in is then dropped, including a new visitor's landing page, so don't use it on opt-out sites."
+      ]
+    },
+    {
+      "id": "posthog",
+      "module": "posthog",
+      "name": "PostHog",
+      "description": "opt_in_capturing / opt_out_capturing from the analytics category.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "ph_*_posthog"
+        ],
+        "scripts": [
+          "i.posthog.com/static/",
+          "posthog.com/static/array"
+        ],
+        "storage": [
+          "ph_*_posthog"
+        ]
+      },
+      "setup": [
+        "PostHog must be on window.posthog (the standard snippet; an npm bundle must assign it).",
+        "Init with opt_out_capturing_by_default: true and opt_out_persistence_by_default: true, so PostHog stores and sends nothing before Anubis's choice. Page views are still captured once consent is granted, including after a mid-page accept.",
+        "Alternatively, cookieless_mode: 'on_reject' keeps sending cookieless events for visitors who decline."
+      ]
+    },
+    {
+      "id": "amplitude",
+      "module": "amplitude",
+      "name": "Amplitude",
+      "description": "setOptOut from the analytics category.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "AMP_*"
+        ],
+        "scripts": [
+          "cdn.amplitude.com/"
+        ],
+        "storage": [
+          "AMP_*"
+        ]
+      },
+      "setup": [
+        "Amplitude must be on window.amplitude (the standard snippet or script; an npm bundle must assign it).",
+        "Amplitude's opt-out stops sending but still stores a device ID in its AMP_* cookie. On opt-in sites, also gate the Amplitude script with data-consent-category=\"analytics\"."
+      ]
+    },
+    {
+      "id": "matomo",
+      "module": "matomo",
+      "name": "Matomo",
+      "description": "requireConsent, then setConsentGiven from the analytics category; requests held before consent are sent when it is given.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "_pk_id.*",
+          "_pk_ses.*",
+          "mtm_consent",
+          "mtm_consent_removed"
+        ],
+        "scripts": [
+          "matomo.js",
+          "piwik.js",
+          "cdn.matomo.cloud/"
+        ],
+        "storage": []
+      },
+      "setup": [
+        "Use the standard _paq tracking code. Don't call rememberConsentGiven or forgetConsentGiven elsewhere.",
+        "Matomo Tag Manager containers have not been verified."
+      ]
+    },
+    {
+      "id": "shopify",
+      "module": "shopify",
+      "name": "Shopify Customer Privacy",
+      "description": "Records the visitor's choice with Shopify's Customer Privacy API (analytics, marketing, preferences, sale of data), which Shopify's own pixels and store apps follow.",
+      "consentKeys": [
+        "analytics_storage",
+        "ad_storage",
+        "functionality_storage",
+        "ad_user_data",
+        "ad_personalization"
+      ],
+      "detect": {
+        "cookies": [
+          "_shopify_y",
+          "_shopify_s",
+          "_tracking_consent"
+        ],
+        "scripts": [
+          "cdn.shopify.com/",
+          "/cdn/shop/"
+        ],
+        "storage": []
+      },
+      "setup": [
+        "Shopify storefronts only (needs window.Shopify).",
+        "Shopify allows recording consent only on a visitor's action, so a choice is sent to Shopify when the visitor makes it, not on page load; choices made before the integration was enabled reach Shopify only when the visitor chooses again.",
+        "Turn off Shopify's own cookie banner (Customer privacy settings) so visitors see one banner."
+      ]
+    },
+    {
+      "id": "heap",
+      "module": "heap",
+      "name": "Heap",
+      "description": "Stops Heap (stopTracking) on each page while analytics consent is denied.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "_hp5_meta.*",
+          "_hp5_let.*",
+          "_hp5_event_props.*",
+          "_hp2_id.*"
+        ],
+        "scripts": [
+          "cdn.us.heap-api.com/",
+          "cdn.heapanalytics.com/js/heap-"
+        ],
+        "storage": [
+          "_hp5_epq",
+          "_hp5_network_buffer"
+        ]
+      },
+      "setup": [
+        "Heap has no way to resume tracking on the same page, so a visitor who accepts mid-page is tracked from the next page.",
+        "Heap Classic (heap-*.js, v4) has no opt-out; this needs the current v5 snippet."
+      ]
+    },
+    {
+      "id": "fullstory",
+      "module": "fullstory",
+      "name": "FullStory",
+      "description": "Holds FullStory capture while analytics consent is denied (capture-on-startup off), and starts or shuts it down when the choice changes.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "fs_uid",
+          "fs_lua",
+          "fs_cid"
+        ],
+        "scripts": [
+          "edge.fullstory.com/s/fs.js"
+        ],
+        "storage": [
+          "_fs_uid",
+          "_fs_lua"
+        ]
+      },
+      "setup": [
+        "Don't set captureOnStartup in the site's own FS('init') options; it overrides the flag Anubis sets.",
+        "Start and shutdown were verified; FullStory recording itself has not been tested without an account."
+      ]
+    },
+    {
+      "id": "segment",
+      "module": "segment",
+      "name": "Segment",
+      "description": "Delays Segment (Analytics.js 2.0) until analytics consent is granted, then sends the calls made before it, and drops events after consent is withdrawn.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "ajs_anonymous_id",
+          "ajs_user_id"
+        ],
+        "scripts": [
+          "cdn.segment.com/analytics.js/",
+          "cdn.segment.com/analytics-next/"
+        ],
+        "storage": [
+          "ajs_anonymous_id",
+          "ajs_user_id"
+        ]
+      },
+      "setup": [
+        "Needs the standard Segment snippet (window.analytics). A site that loads Segment from npm must pass its own disable option.",
+        "A visitor who accepts mid-page is recorded with the page view; queued calls wait in memory until then."
+      ]
+    },
+    {
+      "id": "adobeWebSdk",
+      "module": "adobe-web-sdk",
+      "name": "Adobe Web SDK",
+      "description": "setConsent (Adobe 1.0 standard, general in/out) for the Adobe Experience Platform Web SDK (alloy), from the analytics category.",
+      "consentKeys": [
+        "analytics_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "kndctr_*",
+          "AMCV_*",
+          "AMCVS_*"
+        ],
+        "scripts": [
+          "alloy.min.js",
+          "alloy.js",
+          "assets.adobedtm.com/"
+        ],
+        "storage": [
+          "com.adobe.alloy.*"
+        ]
+      },
+      "setup": [
+        "Configure the Web SDK with defaultConsent: 'pending' (in Adobe Tags: the Web SDK extension's default consent), or Adobe collects before the choice arrives.",
+        "For an instance not named alloy, set integrationOptions.adobeInstance.",
+        "The legacy Visitor API / AppMeasurement (adobe.optIn) is not supported."
+      ]
+    },
+    {
+      "id": "intercom",
+      "module": "intercom",
+      "name": "Intercom",
+      "description": "Keeps the Intercom Messenger from booting (and setting cookies) while preferences consent is denied, boots it on grant, and shuts it down on withdrawal.",
+      "consentKeys": [
+        "functionality_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "intercom-id-*",
+          "intercom-session-*",
+          "intercom-device-id-*"
+        ],
+        "scripts": [
+          "widget.intercom.io/widget/",
+          "js.intercomcdn.com/"
+        ],
+        "storage": [
+          "intercom-state"
+        ]
+      },
+      "setup": [
+        "While disabled, Intercom still sends one small metrics request reporting that it is disabled.",
+        "Intercom's shutdown (on withdrawal) leaves its intercom-device-id-* cookie and intercom-state localStorage."
+      ]
+    },
+    {
+      "id": "pinterestTag",
+      "module": "pinterest-tag",
+      "name": "Pinterest Tag",
+      "description": "pintrk('setconsent') from the marketing category: while denied Pinterest sends no events and deletes its cookies and storage.",
+      "consentKeys": [
+        "ad_storage"
+      ],
+      "detect": {
+        "cookies": [
+          "_pin_unauth",
+          "_epik",
+          "_derived_epik"
+        ],
+        "scripts": [
+          "s.pinimg.com/ct/core.js"
+        ],
+        "storage": [
+          "_epik_ls",
+          "_pin_unauth_ls"
+        ]
+      },
+      "setup": [
+        "Load Anubis before the Pinterest base code, so the consent call precedes pintrk('load')."
+      ]
+    }
+  ]
+}

@@ -93,6 +93,9 @@ To clear consent storage quickly during testing, call `window.Anubis.reset()` (o
 ## Source layout
 
 - `src/js/*` → runtime, UI, storage, consent-mode, debug helper
+- `src/js/integrations/*` → one module per vendor integration; `src/js/integrations-registry.js` runs them
+- `src/js/index.js` → full entry (core + every integration); `src/js/core.js` → core entry (no integrations)
+- `src/integrations.json` → integration manifest (names, consent keys, detection signatures, setup notes)
 - `src/css/consent.css` → structural-only CSS
 - `src/css/theme-light.css` / `src/css/theme-dark.css` → paint/theme layers
 
@@ -137,7 +140,7 @@ Common options:
 - Categories/mapping: `categories`, `consentMapping`
 - UI/i18n: `links`, `actions`, `equalButtons`, `localeActive`, `localeFallback`, `i18n.locales`
 - Google/GTM: `dataLayerName`, `adsDataRedaction`, `urlPassthrough`, `completeConsentKeys`
-- Vendor integrations: `integrations.microsoftUet`, `integrations.metaPixel`, `integrations.microsoftClarity`, `integrations.talkFurther`, `integrations.hubspot`, `integrations.wpConsentApi`, `integrations.tiktokPixel`
+- Vendor integrations: `integrations.microsoftUet`, `integrations.metaPixel`, `integrations.microsoftClarity`, `integrations.talkFurther`, `integrations.hubspot`, `integrations.wpConsentApi`, `integrations.tiktokPixel`, `integrations.mixpanel`, `integrations.posthog`, `integrations.amplitude`, `integrations.matomo`, `integrations.heap`, `integrations.fullstory`, `integrations.segment`, `integrations.adobeWebSdk`, `integrations.intercom`, `integrations.pinterestTag`, `integrations.shopify`, `integrationOptions`
 - Region: `region`, `regionResolver`, `regionTimeout`, `regionCache`, `regionKey`, `regionDuration`, `regionOverrides`
 
 `defaultMode` baseline behavior: `opt-out` starts consent keys as `granted`, while `opt-in` starts as `denied` (required categories are still forced to granted).
@@ -378,11 +381,22 @@ window.ConsentOptions = {
     hubspot: true,          // HubSpot _hsp.push(['setHubSpotConsent', ...])
     wpConsentApi: true,     // WordPress WP Consent API wp_set_consent(...)
     tiktokPixel: true,      // TikTok Pixel ttq.holdConsent() / grantConsent() / revokeConsent()
+    mixpanel: true,         // Mixpanel opt_in_tracking() / opt_out_tracking()
+    posthog: true,          // PostHog opt_in_capturing() / opt_out_capturing()
+    amplitude: true,        // Amplitude setOptOut()
+    matomo: true,           // Matomo requireConsent / setConsentGiven
+    heap: true,             // Heap stopTracking()
+    fullstory: true,        // FullStory capture on startup / FS('start') / FS('shutdown')
+    segment: true,          // Segment: load delayed until consent, events dropped after withdrawal
+    adobeWebSdk: true,      // Adobe Experience Platform Web SDK alloy('setConsent', ...)
+    intercom: true,         // Intercom Messenger disabled until consent
+    pinterestTag: true,     // Pinterest Tag pintrk('setconsent', ...)
+    shopify: true,          // Shopify Customer Privacy API setTrackingConsent(...)
   },
 };
 ```
 
-UET and Meta follow `ad_storage` (the `marketing` category by default); Clarity follows `ad_storage` and `analytics_storage`; TalkFurther, HubSpot and the WP Consent API follow `functionality_storage`, `analytics_storage` and `ad_storage`; TikTok follows `ad_storage`. All are sent alongside every Google default/update, so no site markup changes are needed.
+UET and Meta follow `ad_storage` (the `marketing` category by default); Clarity follows `ad_storage` and `analytics_storage`; TalkFurther, HubSpot and the WP Consent API follow `functionality_storage`, `analytics_storage` and `ad_storage`; TikTok follows `ad_storage`; Mixpanel, PostHog, Amplitude, Matomo, Heap, FullStory, Segment and the Adobe Web SDK follow `analytics_storage`; Intercom follows `functionality_storage`; Pinterest follows `ad_storage`; Shopify follows `analytics_storage`, `ad_storage`, `functionality_storage` and the `saleSharingKeys`. All are sent alongside every Google default/update, so no site markup changes are needed.
 
 - **Microsoft UET** receives `uetq.push('consent', 'default' | 'update', { ad_storage })`. UET Consent Mode only supports `ad_storage`. Required by Microsoft Advertising for EEA/UK/CH traffic.
 - **Meta Pixel** receives `fbq('consent', ...)`. Meta needs it before `fbq('init')`. When the pixel loads after Anubis (including via GTM), Anubis detects the pixel snippet's `window.fbq` assignment and queues the consent call ahead of `init`. If the pixel is placed before Anubis, the consent call still arrives but after `init`, so load Anubis first. GTM's Meta Pixel community template has not been verified with this; test it in GTM Preview (confirm `fbq` exists and the `consent` call precedes `init`) before enabling `metaPixel` on a site that uses it.
@@ -391,6 +405,59 @@ UET and Meta follow `ad_storage` (the `marketing` category by default); Clarity 
 - **HubSpot** receives `_hsp.push(['setHubSpotConsent', { analytics, advertisement, functionality }])`, mapped from `analytics_storage`, `ad_storage` and `functionality_storage`. HubSpot only accepts this with its own cookie banner disabled, so Anubis also sets `window.disableHubSpotCookieBanner = true`; HubSpot requires that flag before its banner code loads, so load Anubis before the HubSpot tracking code. `_hsp` is a queue HubSpot replays on load, so HubSpot may load before or after Anubis. HubSpot does not store this choice; Anubis re-sends it on every page.
 - **WP Consent API** (WordPress) receives `wp_set_consent(category, 'allow' | 'deny')` for `preferences` (`functionality_storage`), `statistics` and `statistics-anonymous` (`analytics_storage`) and `marketing` (`ad_storage`); `functional` is always `allow`. Anubis also sets `window.wp_consent_type` (`optin` or `optout` from `defaultMode`) and dispatches `wp_consent_type_defined`. The WP Consent API plugin's script usually loads in the footer, after Anubis, so the choice is re-sent at `DOMContentLoaded` and `load` if `wp_set_consent` is not defined yet; a script delayed past `load` (for example by a "delay JS" optimization) misses the first page's choice until the visitor changes it, so exclude `wp-consent-api.js` from delay. Every category is set explicitly, so plugins checking consent in the browser get the right answer under either consent type. PHP-side checks (`wp_has_consent()` on the server) read the same `wp_consent_*` cookies but also need the consent type from the `wp_get_consent_type` filter, which Anubis cannot set; add `add_filter( 'wp_get_consent_type', fn() => 'optin' );` (or `'optout'`) to the theme or an mu-plugin.
 - **TikTok Pixel** receives `ttq.holdConsent()` with the first signal, then `ttq.enableCookie()` + `ttq.grantConsent()` when `ad_storage` is granted or `ttq.disableCookie()` when denied. While held, the pixel sends nothing; a later grant on the same page sends the held events, so a visitor who accepts mid-page still records the page view. `ttq.revokeConsent()` (which discards held events) is only sent when a grant is withdrawn on the page. TikTok sets its `_ttp` ID cookie even while held or revoked unless cookies are disabled, which is why `disableCookie` is sent. If `window.ttq` does not exist yet, Anubis creates the queue TikTok's snippet keeps (`w[t] = w[t] || []`), so the calls land before `ttq.load()` even with an older snippet that lacks the consent methods. Turn on Cookie Consent Mode for the pixel in TikTok Events Manager, or TikTok ignores these calls. TikTok's GTM template has not been verified with this; test it in GTM Preview before enabling `tiktokPixel` on a site that uses it.
+
+Mixpanel, PostHog and Amplitude are reached through their globals (`window.mixpanel`, `window.posthog`, `window.amplitude`), as their standard snippets set them up; a site that bundles one from npm must assign it to `window`. Before an SDK loads, Anubis queues the call in the shape its snippet replays, so the SDK may load before or after Anubis. All three stop sending when opted out, but they differ in what they store and in when they read the queued choice, so each needs the setup below (all tested against the vendors' current SDKs).
+
+- **Mixpanel** receives `opt_in_tracking({ track: false })` or `opt_out_tracking({ delete_user: false })`. By default Mixpanel's opt-out deletes the identified user's profile and its opt-in tracks an `$opt_in` event on every call, so Anubis turns both off. Mixpanel records the page view at `init()`, before it reads the queued choice. With Mixpanel's default config, a denied visitor's page view is therefore held in localStorage, never sent, and sent if they accept. That is fine for opt-out sites. Opt-in sites should init Mixpanel with `consent_mode: 'require_consent'`, which stores nothing before consent but drops that first page view, including a new visitor's landing page, so don't use it on opt-out sites.
+- **PostHog** receives `opt_in_capturing()` or `opt_out_capturing()` (PostHog only captures its `$opt_in` event once per visitor). Init PostHog with `opt_out_capturing_by_default: true` and `opt_out_persistence_by_default: true`: it then stores and sends nothing until Anubis opts the visitor in, and still captures the page view on a grant, including a mid-page accept. Without those options, PostHog stores its IDs even for visitors who decline. Alternatively, `cookieless_mode: 'on_reject'` keeps sending cookieless events for visitors who decline.
+- **Amplitude** receives `setOptOut(true | false)`. Amplitude's opt-out stops sending but still stores a device ID in its `AMP_*` cookie, so on opt-in sites also gate the Amplitude script with `data-consent-category="analytics"`. The integration then covers withdrawal and opt-out regions.
+- **Matomo** receives `_paq.push(['requireConsent'])` with the first signal, then `setConsentGiven` when `analytics_storage` is granted. While consent is required, Matomo holds the page's tracking requests and sets no cookies; `setConsentGiven` sends them, so a visitor who accepts mid-page is still counted. `setConsentGiven` lasts one page and Anubis re-sends it on every page. `forgetConsentGiven` is sent when a grant is withdrawn, or when a remembered Matomo consent (`mtm_consent`, from `rememberConsentGiven`) would otherwise make Matomo ignore `requireConsent`. Verified with the standard `_paq` tracking code; Matomo Tag Manager containers have not been verified.
+
+These were tested the same way, against each vendor's current script loaded through its official snippet:
+
+- **Heap** (v5) receives `heap.stopTracking(true)` while `analytics_storage` is denied, queued on `heapReadyCb` until Heap loads, so Heap stores and sends nothing. Heap has no working way to resume on the same page (its snippet's `startTracking` is not implemented), so a visitor who accepts mid-page is tracked from the next page. Heap Classic (v4) has no opt-out.
+- **FullStory**: while `analytics_storage` is denied, Anubis sets `window._fs_capture_on_startup = false`, which FullStory reads when it loads, and calls `FS('shutdown')` on a FullStory already running; a grant sets it back and calls `FS('start')`, so a visitor who accepts mid-page is recorded from then on. A granted visitor with no denial on the page is left alone, so FullStory starts as configured. Anubis never creates `window.FS`, because FullStory's snippet refuses to install when its global exists. Don't set `captureOnStartup` in the site's own `FS('init')` options; it overrides the flag. (Start and shutdown were verified; recording itself needs a FullStory account to test.)
+- **Segment** (Analytics.js 2.0) has no runtime opt-in. Anubis adds a `disable` option to the options the snippet's `analytics.load()` stores (keeping any `disable` the site set), as a promise that resolves when `analytics_storage` is granted. Until then Segment constructs nothing, stores nothing and keeps the snippet's queued calls, then sends them on a grant, so the page view is recorded when a visitor accepts mid-page. A source middleware drops events after a grant is withdrawn on the page. Needs the standard snippet; a site that loads Segment from npm must pass its own `disable`.
+- **Adobe Experience Platform Web SDK** (alloy) receives `alloy('setConsent', { consent: [{ standard: 'Adobe', version: '1.0', value: { general: 'in' | 'out' } }] })`. Configure the SDK with `defaultConsent: 'pending'` (in Adobe Tags, the Web SDK extension's default consent); otherwise it collects before the choice arrives. A visitor who hasn't chosen is left on `pending`, where alloy holds events and sends them if the visitor accepts mid-page; `out` (which discards them) is sent for a decision or a privacy signal, and when a grant is withdrawn. Before alloy loads, Anubis creates the same queue stub as Adobe's base code and moves the site's `configure` call ahead of the consent call (every other command fails before `configure`). Adobe only calls its servers when the consent changes. For an instance not named `alloy`, set `integrationOptions: { adobeInstance: 'name' }`. The legacy Visitor API / AppMeasurement (`adobe.optIn`) is not supported.
+- **Intercom** has no consent method; while `functionality_storage` is denied, Anubis keeps `disabled: true` in `window.intercomSettings` (trapping the site's assignment of that object), so the Messenger doesn't boot or set cookies. Intercom still sends one small `metrics` request reporting that it is disabled. A grant boots it (`Intercom('boot', ...)`); a withdrawal shuts it down. Intercom's shutdown leaves its `intercom-device-id-*` cookie and `intercom-state` localStorage. Anubis never creates `window.Intercom`: the snippet skips loading the Messenger when it exists.
+- **Pinterest Tag** receives `pintrk('setconsent', true | false)` from `ad_storage`. While false, Pinterest drops events (rather than holding them) and deletes its cookies and storage; the default is true and isn't remembered, so it is sent on every page. The Pinterest snippet only installs when `window.pintrk` is missing, so Anubis traps the snippet's assignment and queues the call ahead of `pintrk('load')`, as it does for Meta. A page view dropped while denied is sent again when the visitor accepts mid-page. Load Anubis before the Pinterest base code.
+- **Shopify Customer Privacy API** receives `setTrackingConsent({ analytics, marketing, preferences, sale_of_data })`, which Shopify's own pixels and store apps follow (`sale_of_data` is granted only when every `saleSharingKeys` key is). Shopify allows recording consent only on a visitor's action, never automatically on page load, so Anubis sends it only when the visitor (or the site's UI, through the API) makes a choice, and only when it differs from what Shopify has; Shopify applies Global Privacy Control itself. Choices made before the integration was turned on reach Shopify the next time the visitor chooses. Turn off Shopify's own cookie banner. (Tested against Shopify's documented API, not yet on a live store.)
+
+### Vendors to block instead
+
+These have no browser consent API that stops their tracking, so block them until consent (GTM consent settings or `data-consent-category`):
+
+- **Reddit Pixel**: `disableFirstPartyCookies` only removes its first-party cookies; events are still sent with reddit.com cookies.
+- **X (Twitter) Pixel**: `restricted_data_use` only limits how data is used; requests, IDs and cookies continue.
+- **LinkedIn Insight Tag** and **Snap Pixel**: no consent commands at all.
+- **Drift**: no consent API (and Salesloft is retiring Drift on January 31, 2027).
+
+### Choosing which integrations to ship
+
+The full builds (`consent.js`, `consent.bundled.js`, `consent.esm.js`) include every integration, so nothing else is needed; each still only runs when enabled. To ship only what a site uses, load a core build (`consent.core.js`, `consent.core.bundled.js`, `consent.core.esm.js`) plus the files for the integrations you enable:
+
+```html
+<script>window.ConsentOptions = { integrations: { metaPixel: true, tiktokPixel: true } };</script>
+<script src="/dist/js/integrations/metaPixel.js"></script>
+<script src="/dist/js/integrations/tiktokPixel.js"></script>
+<script src="/dist/js/consent.core.js"></script>
+```
+
+Each integration file pushes itself onto `window.AnubisIntegrations`, which the core registers. Files can be concatenated with the core in any order within one script, because Anubis starts one microtask after the script runs. Place them before the core, or in the same script, so they receive the first signal at the same time as Google; that matters for integrations that must act before the vendor loads (TikTok's hold, HubSpot's banner flag, the Meta and TalkFurther traps). A file loaded later still receives the default and the latest update when it registers. An integration that is enabled but not included logs a console warning once the page has parsed. Including a file never turns an integration on.
+
+Custom integrations use the same shape, `{ id, apply(command, consent, options, context) }`, where `command` is `'default'` or `'update'`, `consent` holds the Google consent keys, and `context` is `{ source, userChoice, decided }`: `userChoice` is true when the visitor (or the site's UI, through the API) made the choice, and `decided` is true when the state reflects a choice or a privacy signal rather than the defaults for a visitor who hasn't chosen. Enable them by `id` in `integrations`:
+
+```js
+(window.AnubisIntegrations = window.AnubisIntegrations || []).push({
+  id: 'myVendor',
+  apply(command, consent) {
+    window.myVendor?.setConsent(consent.ad_storage === 'granted');
+  },
+});
+// ESM: import { registerIntegration } from '.../consent.esm.js'; registerIntegration({ ... });
+```
+
+`dist/integrations.json` describes each built-in integration for tools that build or configure Anubis: its file, the consent keys it reads, setup steps outside Anubis, and `detect` signatures (first-party cookie names, script URL substrings and localStorage keys, `*` as a wildcard) that show the vendor runs on a site.
 
 ### Equal button prominence
 
@@ -412,6 +479,9 @@ Outputs:
 - `dist/js/consent.esm.js`
 - `dist/js/consent.js` (lean IIFE runtime, no structural CSS injection)
 - `dist/js/consent.bundled.js` (IIFE runtime + structural style injection)
+- `dist/js/consent.core.esm.js`, `dist/js/consent.core.js`, `dist/js/consent.core.bundled.js` (the same three without vendor integrations)
+- `dist/js/integrations/{id}.js` (one standalone file per vendor integration, for use with a core build)
+- `dist/integrations.json` (integration manifest)
 - `dist/js/debugger.js` (debug panel helper)
 - `dist/css/consent.css` (structural CSS only)
 - `dist/css/theme-light.css` (default paint/theme layer)
@@ -482,6 +552,16 @@ Demo pages (`index`, `preview`, `configurator`) use Bulma CSS from CDN for basel
 - Third-party and HttpOnly cookies cannot be reliably cleared by client JS.
 
 ## Changelog
+
+### v1.7.0
+
+- Vendor integrations are separate modules. New core builds (`consent.core.js`, `consent.core.bundled.js`, `consent.core.esm.js`) leave them out, and `dist/js/integrations/{id}.js` adds each one back, registered through `window.AnubisIntegrations` (or `registerIntegration` in ESM). The full builds still include every integration and behave as before.
+- Custom integrations can register through the same queue.
+- An enabled integration missing from the build logs a console warning.
+- New `dist/integrations.json` manifest with each integration's consent keys, setup steps and detection signatures.
+- New opt-in vendor integrations: Mixpanel (`integrations.mixpanel`), PostHog (`integrations.posthog`), Amplitude (`integrations.amplitude`) and Matomo (`integrations.matomo`), from `analytics_storage`.
+- New opt-in vendor integrations: Heap, FullStory, Segment, Adobe Experience Platform Web SDK (`integrations.adobeWebSdk`, with `integrationOptions.adobeInstance`), Intercom, Pinterest Tag (`integrations.pinterestTag`) and Shopify Customer Privacy (`integrations.shopify`).
+- Integrations receive a fourth argument, `context` (`{ source, userChoice, decided }`).
 
 ### v1.6.0
 

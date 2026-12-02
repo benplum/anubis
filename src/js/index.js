@@ -1,33 +1,9 @@
-import { initAnubis } from './runtime.js';
+import { registerIntegration } from './integrations-registry.js';
+import integrations from './integrations/index.js';
 
-let bootPromise;
+// Full entry: the core plus every built-in vendor integration. Each still only runs
+// when enabled in `ConsentOptions.integrations`.
+integrations.forEach(registerIntegration);
 
-export function startAnubis(options) {
-  if (bootPromise) {
-    return bootPromise;
-  }
-  const resolvedOptions = options || (typeof window !== 'undefined' ? window.ConsentOptions || {} : {});
-  const exposeApi = (api) => {
-    if (typeof window !== 'undefined') {
-      window.Anubis = api;
-    }
-  };
-  bootPromise = initAnubis(resolvedOptions, { onApi: exposeApi });
-  return bootPromise;
-}
-
-export default startAnubis;
-
-// Autostart one microtask later so an ESM importer's explicit `startAnubis(options)`
-// call wins. Microtasks drain before the HTML parser continues, so the IIFE still
-// signals consent defaults before the next script in the page.
-if (typeof window !== 'undefined') {
-  queueMicrotask(() => {
-    const shouldAutostart = !window.ConsentOptions || window.ConsentOptions.autoStart !== false;
-    if (shouldAutostart && !bootPromise) {
-      startAnubis(window.ConsentOptions || {}).catch((error) => {
-        console.error('[Anubis] Failed to initialize', error);
-      });
-    }
-  });
-}
+export * from './core.js';
+export { default } from './core.js';
