@@ -1,0 +1,94 @@
+{
+  "embeds": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "category": "marketing",
+      "pattern": "^(?:www\\.|m\\.)?youtube(?:-nocookie)?\\.com\\/(?:embed|v)\\/"
+    },
+    {
+      "id": "vimeo",
+      "name": "Vimeo",
+      "category": "analytics",
+      "pattern": "^player\\.vimeo\\.com\\/video\\/"
+    },
+    {
+      "id": "wistia",
+      "name": "Wistia",
+      "category": "analytics",
+      "pattern": "^fast\\.wistia\\.(?:net|com)\\/embed\\/"
+    },
+    {
+      "id": "vidyard",
+      "name": "Vidyard",
+      "category": "analytics",
+      "pattern": "^play\\.vidyard\\.com\\/"
+    },
+    {
+      "id": "loom",
+      "name": "Loom",
+      "category": "analytics",
+      "pattern": "^(?:www\\.)?loom\\.com\\/embed\\/"
+    },
+    {
+      "id": "googleMaps",
+      "name": "Google Maps",
+      "category": "marketing",
+      "pattern": "^(?:www\\.google\\.[a-z.]+\\/maps\\/embed|maps\\.google\\.[a-z.]+\\/maps)"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "category": "marketing",
+      "pattern": "^open\\.spotify\\.com\\/embed"
+    },
+    {
+      "id": "soundcloud",
+      "name": "SoundCloud",
+      "category": "marketing",
+      "pattern": "^w\\.soundcloud\\.com\\/player"
+    },
+    {
+      "id": "x",
+      "name": "X (Twitter)",
+      "category": "marketing",
+      "pattern": "^(?:platform\\.twitter\\.com|platform\\.x\\.com|syndication\\.twitter\\.com)\\/"
+    },
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "category": "marketing",
+      "pattern": "^(?:www\\.)?instagram\\.com\\/(?:p|reel|tv)\\/[^/]+\\/embed"
+    },
+    {
+      "id": "facebook",
+      "name": "Facebook",
+      "category": "marketing",
+      "pattern": "^(?:www\\.)?facebook\\.com\\/plugins\\/"
+    },
+    {
+      "id": "tiktok",
+      "name": "TikTok",
+      "category": "marketing",
+      "pattern": "^(?:www\\.)?tiktok\\.com\\/(?:embed|player)\\/"
+    },
+    {
+      "id": "linkedin",
+      "name": "LinkedIn",
+      "category": "marketing",
+      "pattern": "^(?:www\\.)?linkedin\\.com\\/embed\\/"
+    },
+    {
+      "id": "calendly",
+      "name": "Calendly",
+      "category": "preferences",
+      "pattern": "^calendly\\.com\\/"
+    },
+    {
+      "id": "typeform",
+      "name": "Typeform",
+      "category": "preferences",
+      "pattern": "^(?:form\\.typeform\\.com|[\\w-]+\\.typeform\\.com)\\/to\\/"
+    }
+  ]
+}

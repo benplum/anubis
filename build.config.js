@@ -12,6 +12,12 @@ if (builtIn.join() !== listed.join()) {
   throw new Error(`src/integrations.json (${listed.join(', ')}) does not match src/js/integrations/index.js (${builtIn.join(', ')})`);
 }
 
+// Embed vendors the core holds until consent, for apps that list them (ids, names, categories).
+const { EMBED_VENDORS } = await import('./src/js/embeds.js');
+await writeFile('dist/embeds.json', `${JSON.stringify({
+  embeds: EMBED_VENDORS.map(({ id, name, category, pattern }) => ({ id, name, category, pattern: pattern.source })),
+}, null, 2)}\n`);
+
 // Full builds: core + every built-in integration (each still off until enabled).
 await build({
   entryPoints: ['src/js/index.js'],

@@ -3,6 +3,7 @@ import { readStoredConsent, saveStoredConsent, clearStoredConsent, clearClientCo
 import { applyDefaultConsent, applyUpdatedConsent, watchDataLayerDuringParse } from './consent-mode.js';
 import { emitConsentEvent, bindConsentTriggers } from './events.js';
 import { createScriptGate } from './script-gate.js';
+import { createEmbedGate, embedAllowanceKey } from './embeds.js';
 import { renderConsentUI } from './ui.js';
 import { createStatusTargets } from './status.js';
 
@@ -97,7 +98,7 @@ function cookieNamePattern(name) {
 // `revokeCookies: 'registry'` clears only registered cookies in categories that lost a
 // grant. Otherwise every readable cookie is cleared except Anubis's own storage.
 function buildRevokedCookieFilter(options, previousState, nextState) {
-  const keep = new Set([options.storageKey, options.regionKey || 'consent-region']);
+  const keep = new Set([options.storageKey, options.regionKey || 'consent-region', embedAllowanceKey(options)]);
   if (options.revokeCookies !== 'registry') {
     return (name) => !keep.has(name);
   }
@@ -242,6 +243,14 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     (category) => isCategoryAllowed(state, options, category),
     { intercept: options.interceptScripts !== false },
   );
+  const embedGate = createEmbedGate({
+    getOptions: () => options,
+    isCategoryAllowed: (category) => isCategoryAllowed(state, options, category),
+  });
+  const refreshGates = () => {
+    scriptGate.refresh();
+    embedGate.refresh();
+  };
 
   await waitForBody();
 
@@ -255,7 +264,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
 
     // Always update, even when unchanged: it releases tags held by wait_for_update.
     applyUpdatedConsent(toGoogleConsent(state, options.consentMapping), options, { source: 'region', userChoice: false, decided: hasStoredConsent || privacySignalApplied });
-    scriptGate.refresh();
+    refreshGates();
   }
 
   function handleAction(action, meta = {}) {
@@ -342,7 +351,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     if (changed) {
       googleState = toGoogleConsent(state, options.consentMapping);
       applyUpdatedConsent(googleState, options, { source: 'privacy-signal', userChoice: false, decided: true });
-      scriptGate.refresh();
+      refreshGates();
       ui.updateFromState(state);
     }
     if (next.showBanner) {
@@ -386,6 +395,12 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
       options,
     );
 
+    // An embed allowance never outlives a "no" to its category.
+    const turnedOff = Object.keys(options.categories).filter((category) => (
+      options.categories[category].some((key) => previous[key] === 'granted' && state[key] === 'denied')
+    ));
+    embedGate.forget(turnedOff, source === 'reject');
+
     const googleState = toGoogleConsent(state, options.consentMapping);
     applyUpdatedConsent(googleState, options, { source, userChoice: true, decided: true });
 
@@ -396,7 +411,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
       optOutStatus: getOptOutStatus(),
     });
 
-    scriptGate.refresh();
+    refreshGates();
     ui.updateFromState(state);
     ui.showBanner(false);
     refreshStatus();
@@ -422,6 +437,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
 
   function reset() {
     clearStoredConsent(options);
+    embedGate.clear();
     const next = computeInitialState(options, false);
     hasStoredConsent = false;
     privacySignalApplied = next.privacySignalApplied;
@@ -430,7 +446,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
 
     const resetGoogleState = toGoogleConsent(state, options.consentMapping);
     applyUpdatedConsent(resetGoogleState, options, { source: 'reset', userChoice: false, decided: privacySignalApplied });
-    scriptGate.refresh();
+    refreshGates();
     ui.updateFromState(state);
     ui.showBanner(!hasStoredConsent || privacySignalApplied);
     if (ui && typeof ui.setPrivacySignalHonored === 'function') {
@@ -519,6 +535,9 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     acceptAll,
     rejectAll,
     reset,
+    // Embeds: vendors the visitor chose to always allow, and allowing one (as its placeholder does).
+    getEmbedAllowances: () => embedGate.allowances(),
+    allowEmbed: (vendorId) => embedGate.allowVendor(vendorId),
     saveChoices: (choices) => {
       commitState(applyCategoryChoices(state, choices || {}, options), 'api');
     },
@@ -526,6 +545,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
       stopPrivacySignalWatch();
       unbindTriggers();
       scriptGate.disconnect();
+      embedGate.disconnect();
       statusTargets.disconnect();
       if (ui && typeof ui.destroy === 'function') {
         ui.destroy();

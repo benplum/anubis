@@ -25,6 +25,10 @@ const EN_STRINGS = {
   cookieDomain: 'Domain',
   cookieDuration: 'Duration',
   cookieSession: 'Session',
+  embedTitle: 'Content from {vendor}',
+  embedDescription: '{vendor} may set cookies and collect data about your visit when this loads.',
+  buttonLoadEmbed: 'Load Content',
+  embedRemember: 'Always allow {vendor}',
   categories: {
     necessary: {
       label: 'Necessary',
@@ -103,6 +107,12 @@ export const DEFAULT_OPTIONS = {
   defaultConsent: {},
   unknownPolicy: 'block',
   interceptScripts: true,
+  // Third-party embeds (YouTube, Vimeo, maps, social posts …) wait for their category or a
+  // click on their placeholder. `false` turns this off; `{ vendors: { youtube: 'analytics' } }`
+  // changes a vendor's category, `{ vendors: { googleMaps: false } }` exempts one.
+  embeds: true,
+  // Extra CSS for the embed placeholder (its own document: body, p, strong, button, label).
+  embedStyles: '',
   reloadOnRevoke: true,
   revokeCookies: 'all',
   //
@@ -728,6 +738,23 @@ function normalizePrivacySignalAliases(value) {
   return out;
 }
 
+function normalizeEmbeds(value) {
+  if (value === false) {
+    return { enabled: false, vendors: {} };
+  }
+  const input = isObject(value) ? value : {};
+  const vendors = {};
+  if (isObject(input.vendors)) {
+    Object.keys(input.vendors).forEach((id) => {
+      const setting = input.vendors[id];
+      if (setting === false || (typeof setting === 'string' && setting.trim())) {
+        vendors[id] = setting === false ? false : setting.trim();
+      }
+    });
+  }
+  return { enabled: input.enabled !== false, vendors };
+}
+
 function normalizeBooleanOption(value, fallback) {
   return typeof value === 'boolean' ? value : fallback;
 }
@@ -790,6 +817,9 @@ function finalizeOptions(baseOptions, region) {
   options.actions = normalizeActions(options.actions, options.equalButtons);
   options.cookieDomain = normalizeCookieDomain(options.cookieDomain);
   options.revokeCookies = options.revokeCookies === 'registry' ? 'registry' : 'all';
+  options.embeds = normalizeEmbeds(options.embeds);
+  // Placed inside a <style> element: a closing tag would end it early.
+  options.embedStyles = typeof options.embedStyles === 'string' ? options.embedStyles.replace(/<\/style/gi, '') : '';
   options.waitForUpdate = normalizeWaitForUpdate(options.waitForUpdate);
   options.cookies = normalizeCookies(options.cookies, options.cookieMapping);
   options.respectPrivacySignal = normalizeBooleanOption(

@@ -276,6 +276,36 @@ When a visitor with GPC consents to sale/sharing anyway (§ 7025(c)(3)), the reg
 
 The status is plain inline text, not a notification, which § 7025(f)(3) expressly permits for sites relying on frictionless GPC processing. Whether a site "sells/shares" personal information and which keys represent that is a legal determination for each site.
 
+## Embeds (YouTube, Vimeo, maps, social posts …)
+
+Third-party embeds set cookies the moment their iframe loads, so Anubis holds them until their consent category is allowed, with no markup needed. Because Anubis loads first in `<head>`, it sees every iframe the parser, a CMS or a script inserts, and stops the known vendors' iframes before their request completes (tested in Chromium, WebKit and Firefox against live YouTube: no cookies, no frame). Chromium may still start the request before it is cancelled; for an airtight block, use markup (below).
+
+A held iframe keeps its element, size and wrappers (theme layout is untouched): its URL moves to `data-src` and a placeholder fills it, with **Load Content** and **Always allow {vendor}**.
+
+- **Load Content** loads that embed only, this page view. It grants nothing else.
+- **Always allow {vendor}** remembers that vendor (stored apart from the banner choice under `{storageKey}-embeds`, so it doesn't count as answering the banner). It never grants a category.
+- Granting the category (Accept All, or the category in the dialog) loads every embed in it, without a reload.
+- **Reject All** forgets every allowance, and turning a category from on to off forgets its vendors'. Embeds that were playing go back to their placeholder.
+
+Built-in vendors (`dist/embeds.json`): YouTube (`youtube`, also youtube-nocookie.com) and Google Maps (`googleMaps`), Spotify, SoundCloud, X, Instagram, Facebook, TikTok, LinkedIn: `marketing`. Vimeo, Wistia, Vidyard, Loom: `analytics`. Calendly, Typeform: `preferences`. Anything else on another site is left alone (payment fields, captchas and booking widgets must keep working).
+
+```js
+window.ConsentOptions = {
+  embeds: { vendors: { googleMaps: false, vimeo: 'marketing' } }, // exempt one, recategorize another
+  // embeds: false,                                                // turn the feature off
+  embedStyles: 'body { background: #0b3d2e } button { background: #f5c542 }',
+};
+```
+
+```html
+<!-- Gate any iframe by markup (airtight: it never has a src until allowed) -->
+<iframe data-consent-category="analytics" data-src="https://widget.example.com/embed"></iframe>
+<!-- Exempt one -->
+<iframe data-consent-embed="allow" src="https://www.youtube.com/embed/abc"></iframe>
+```
+
+Text keys (per locale; `{vendor}` is replaced, plain text): `embedTitle`, `embedDescription`, `buttonLoadEmbed`, `embedRemember`. API: `Anubis.getEmbedAllowances()`, `Anubis.allowEmbed(vendorId)`. Events: `consent:embed-blocked`, `consent:embed-allowed` (`{ vendor, remember }`), `consent:embed-missed` (an iframe in the page before Anubis loaded).
+
 ## Events
 
 - `consent:ready`
@@ -482,6 +512,7 @@ Outputs:
 - `dist/js/consent.core.esm.js`, `dist/js/consent.core.js`, `dist/js/consent.core.bundled.js` (the same three without vendor integrations)
 - `dist/js/integrations/{id}.js` (one standalone file per vendor integration, for use with a core build)
 - `dist/integrations.json` (integration manifest)
+- `dist/embeds.json` (embed vendors held until consent)
 - `dist/js/debugger.js` (debug panel helper)
 - `dist/css/consent.css` (structural CSS only)
 - `dist/css/theme-light.css` (default paint/theme layer)
@@ -552,6 +583,14 @@ Demo pages (`index`, `preview`, `configurator`) use Bulma CSS from CDN for basel
 - Third-party and HttpOnly cookies cannot be reliably cleared by client JS.
 
 ## Changelog
+
+### v1.8.0
+
+- Embeds: iframes from known vendors (YouTube, Vimeo, Wistia, Vidyard, Loom, Google Maps, Spotify, SoundCloud, X, Instagram, Facebook, TikTok, LinkedIn, Calendly, Typeform) wait for their consent category behind a placeholder, wherever they come from (parser, CMS, script, lazy loader). On by default; `embeds: false` turns it off. See Embeds.
+- The placeholder loads one embed, or always allows its vendor; neither grants a category. Reject All and turning a category off forget the allowances.
+- `data-consent-category` works on iframes (with `data-src`); `data-consent-embed="allow"` exempts one.
+- New options `embeds`, `embedStyles`; text keys `embedTitle`, `embedDescription`, `buttonLoadEmbed`, `embedRemember`; API `getEmbedAllowances()`, `allowEmbed()`; events `consent:embed-blocked`, `consent:embed-allowed`, `consent:embed-missed`.
+- New `dist/embeds.json` manifest. Browser tests (`npm test`, Chromium, WebKit, Firefox).
 
 ### v1.7.0
 
