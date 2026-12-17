@@ -11,7 +11,7 @@ export const EMBED_VENDORS = [
   { id: 'wistia', name: 'Wistia', category: 'analytics', pattern: /^fast\.wistia\.(?:net|com)\/embed\//i },
   { id: 'vidyard', name: 'Vidyard', category: 'analytics', pattern: /^play\.vidyard\.com\//i },
   { id: 'loom', name: 'Loom', category: 'analytics', pattern: /^(?:www\.)?loom\.com\/embed\//i },
-  { id: 'googleMaps', name: 'Google Maps', category: 'marketing', pattern: /^(?:www\.google\.[a-z.]+\/maps\/embed|maps\.google\.[a-z.]+\/maps)/i },
+  { id: 'googleMaps', name: 'Google Maps', category: 'marketing', pattern: /^(?:(?:www|maps)\.)?google\.[a-z.]+\/maps(?:\/(?:d\/)?embed|\/?$)/i },
   { id: 'spotify', name: 'Spotify', category: 'marketing', pattern: /^open\.spotify\.com\/embed/i },
   { id: 'soundcloud', name: 'SoundCloud', category: 'marketing', pattern: /^w\.soundcloud\.com\/player/i },
   { id: 'x', name: 'X (Twitter)', category: 'marketing', pattern: /^(?:platform\.twitter\.com|platform\.x\.com|syndication\.twitter\.com)\//i },
@@ -30,6 +30,11 @@ const PLACEHOLDER_STYLES = 'html,body{margin:0;height:100%}'
   + 'button{font:inherit;font-weight:600;padding:8px 18px;border:0;border-radius:6px;background:#f8fafc;color:#0f172a;cursor:pointer}'
   + 'button:focus-visible,input:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}'
   + 'label{display:flex;gap:6px;align-items:center;font-size:13px;opacity:.9;cursor:pointer}';
+
+// Where lazy loaders keep an iframe's URL until it scrolls into view. While held, the URL moves
+// out of these into data-consent-src: lazysizes navigates the frame itself
+// (contentWindow.location.replace), which no setter sees, so it must find nothing to load.
+const LAZY_ATTRIBUTES = ['data-src', 'data-lazy-src'];
 
 function escapeHtml(value) {
   return String(value)
@@ -95,7 +100,7 @@ export function embedAllowanceKey(options) {
  * Holds third-party embeds (iframes) until their consent category is allowed, or the visitor
  * loads one from its placeholder. Started synchronously with the script gate, so it sees
  * iframes the parser inserts after Anubis. Blocked iframes keep their element (and layout):
- * the URL moves to `data-src` and a `srcdoc` placeholder offers to load it.
+ * the URL moves to `data-consent-src` and a `srcdoc` placeholder offers to load it.
  *
  * `context.getOptions()` and `context.isCategoryAllowed(category)` are read on every check, so
  * region resolution and later choices apply.
@@ -169,7 +174,8 @@ export function createEmbedGate(context) {
     const remember = info.vendor.id
       ? `<label><input type="checkbox" data-remember> ${fill(strings.embedRemember, name)}</label>`
       : '';
-    return '<!doctype html><html><head><meta charset="utf-8">'
+    const lang = escapeHtml(document.documentElement.getAttribute('lang') || '');
+    return `<!doctype html><html${lang ? ` lang="${lang}"` : ''}><head><meta charset="utf-8">`
       + `<style>${PLACEHOLDER_STYLES}${getOptions().embedStyles || ''}</style></head><body>`
       + `<p><strong>${fill(strings.embedTitle, name)}</strong></p>`
       + `<p>${fill(strings.embedDescription, name)}</p>`
@@ -186,6 +192,10 @@ export function createEmbedGate(context) {
     } catch (_error) {
       return;
     }
+    if (doc && doc.URL === 'about:blank' && iframe.hasAttribute('data-consent-blocked')) {
+      showPlaceholderAgain(iframe);
+      return;
+    }
     const button = doc && doc.querySelector('[data-load]');
     if (!button || button.hasAttribute('data-wired')) {
       return;
@@ -199,16 +209,44 @@ export function createEmbedGate(context) {
         return;
       }
       loadedOnce.add(iframe);
-      emitConsentEvent('consent:embed-allowed', { vendor: vendorId, remember: false, src: iframe.getAttribute('data-src') || '' });
+      emitConsentEvent('consent:embed-allowed', { vendor: vendorId, remember: false, src: iframe.getAttribute('data-consent-src') || '' });
       load(iframe);
     });
   }
 
+  // Chromium ignores a srcdoc set while a src-less iframe's initial about:blank is still being
+  // committed (a parsed <iframe data-src>): the frame stays blank. Setting it again works.
+  function showPlaceholderAgain(iframe) {
+    const markup = iframe.getAttribute('srcdoc');
+    if (markup) {
+      nativeSetAttribute.call(iframe, 'srcdoc', markup);
+    }
+  }
+
+  function placeholderMissing(iframe) {
+    try {
+      return iframe.hasAttribute('data-consent-blocked') && Boolean(iframe.contentDocument) && iframe.contentDocument.URL === 'about:blank';
+    } catch (_error) {
+      return false;
+    }
+  }
+
   function block(iframe, url, info) {
-    if (iframe.getAttribute('data-consent-blocked') !== null && iframe.getAttribute('data-src') === url && iframe.hasAttribute('srcdoc')) {
+    if (iframe.getAttribute('data-consent-blocked') !== null && iframe.getAttribute('data-consent-src') === url && iframe.hasAttribute('srcdoc')) {
       return;
     }
-    nativeSetAttribute.call(iframe, 'data-src', url);
+    nativeSetAttribute.call(iframe, 'data-consent-src', url);
+    LAZY_ATTRIBUTES.forEach((name) => {
+      if (iframe.getAttribute(name) === url) {
+        iframe.removeAttribute(name);
+      }
+    });
+    // A sandbox without allow-same-origin would make the placeholder unreachable (its button
+    // could never be wired). Set aside while the placeholder shows; restored before loading.
+    if (iframe.hasAttribute('sandbox')) {
+      nativeSetAttribute.call(iframe, 'data-consent-sandbox', iframe.getAttribute('sandbox'));
+      iframe.removeAttribute('sandbox');
+    }
     iframe.removeAttribute('src');
     iframe.removeAttribute('data-consent-loaded');
     nativeSetAttribute.call(iframe, 'data-consent-blocked', info.vendor.id || 'embed');
@@ -217,30 +255,59 @@ export function createEmbedGate(context) {
       nativeSetAttribute.call(iframe, 'data-consent-wired', '1');
       iframe.addEventListener('load', () => wire(iframe));
     }
+    setTimeout(() => {
+      if (placeholderMissing(iframe)) {
+        showPlaceholderAgain(iframe);
+      }
+    }, 0);
     emitConsentEvent('consent:embed-blocked', { vendor: info.vendor.id, category: info.category, src: url });
   }
 
-  function load(iframe) {
-    const url = iframe.getAttribute('data-src');
+  function load(iframe, url = iframe.getAttribute('data-consent-src')) {
     if (!url) {
       return;
     }
     iframe.removeAttribute('srcdoc');
     iframe.removeAttribute('data-consent-blocked');
+    iframe.removeAttribute('data-consent-src');
+    if (iframe.hasAttribute('data-consent-sandbox')) {
+      nativeSetAttribute.call(iframe, 'sandbox', iframe.getAttribute('data-consent-sandbox'));
+      iframe.removeAttribute('data-consent-sandbox');
+    }
     nativeSetAttribute.call(iframe, 'data-consent-loaded', '1');
+    // WebKit never loads a new src on a loading="lazy" frame that is already on screen (it waits
+    // for an intersection change that doesn't come). Load those eagerly; off-screen ones stay lazy.
+    const lazy = iframe.getAttribute('loading');
+    const onScreen = lazy === 'lazy' && (() => {
+      const box = iframe.getBoundingClientRect();
+      return box.width > 0 && box.bottom > 0 && box.right > 0 && box.top < window.innerHeight && box.left < window.innerWidth;
+    })();
+    if (onScreen) {
+      iframe.removeAttribute('loading');
+    }
     setNativeSrc(iframe, url);
+    if (onScreen) {
+      nativeSetAttribute.call(iframe, 'loading', lazy);
+    }
   }
 
-  // The URL an iframe would load: its src, or the data-src of one we (or the site) hold.
+  // The URL an iframe would load: its src, the URL we hold for it, or a lazy loader's.
   function pendingUrl(iframe) {
     const src = iframe.getAttribute('src');
     if (src && src !== 'about:blank') {
       return src;
     }
-    if (iframe.hasAttribute('data-consent-blocked') || iframe.hasAttribute('data-consent-category')) {
-      return iframe.getAttribute('data-src') || '';
+    const held = iframe.getAttribute('data-consent-src');
+    if (held) {
+      return held;
     }
-    return '';
+    const lazy = LAZY_ATTRIBUTES.find((name) => iframe.getAttribute(name));
+    return lazy ? iframe.getAttribute(lazy) : '';
+  }
+
+  function hasRealSrc(iframe) {
+    const src = iframe.getAttribute('src');
+    return Boolean(src && src !== 'about:blank');
   }
 
   function process(iframe) {
@@ -250,10 +317,11 @@ export function createEmbedGate(context) {
       return;
     }
     if (permitted(iframe, info)) {
-      if (iframe.hasAttribute('data-consent-blocked') || !iframe.getAttribute('src')) {
-        load(iframe);
-      } else {
-        // Allowed as it arrived: still ours to stop if consent is withdrawn.
+      if (iframe.hasAttribute('data-consent-blocked') || (!hasRealSrc(iframe) && iframe.hasAttribute('data-consent-category'))) {
+        load(iframe, url);
+      } else if (hasRealSrc(iframe)) {
+        // Allowed as it arrived: still ours to stop if consent is withdrawn. (A permitted lazy
+        // iframe without a src is left to its lazy loader.)
         nativeSetAttribute.call(iframe, 'data-consent-loaded', '1');
       }
       return;
@@ -370,7 +438,7 @@ export function createEmbedGate(context) {
 
   function refresh() {
     document.querySelectorAll('iframe[data-consent-blocked], iframe[data-consent-loaded]').forEach((iframe) => {
-      const url = iframe.getAttribute('data-src') || iframe.getAttribute('src') || '';
+      const url = iframe.getAttribute('data-consent-src') || iframe.getAttribute('src') || '';
       const info = classify(iframe, url);
       if (!info) {
         return;
@@ -398,6 +466,13 @@ export function createEmbedGate(context) {
   // After a choice: Reject All clears every allowance; a category turned off clears its
   // vendors' allowances (an embed allowance never outlives a "no" to its category).
   function forget(categoriesTurnedOff, rejectedAll) {
+    // Embeds loaded once from their placeholder stop too.
+    document.querySelectorAll('iframe[data-consent-loaded]').forEach((iframe) => {
+      const info = loadedOnce.has(iframe) && classify(iframe, iframe.getAttribute('src') || '');
+      if (info && (rejectedAll || categoriesTurnedOff.includes(info.category))) {
+        loadedOnce.delete(iframe);
+      }
+    });
     if (!allowances.size) {
       return;
     }
@@ -423,6 +498,7 @@ export function createEmbedGate(context) {
     allowVendor,
     allowances: () => Array.from(allowances),
     clear: () => {
+      document.querySelectorAll('iframe[data-consent-loaded]').forEach((iframe) => loadedOnce.delete(iframe));
       allowances = new Set();
       writeAllowances(getOptions(), allowances);
     },

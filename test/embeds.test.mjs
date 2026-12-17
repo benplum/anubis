@@ -38,6 +38,14 @@ const fixtures = {
   recategorized: page({ defaultMode: 'opt-in', embeds: { vendors: { youtube: 'analytics' } } }, `<iframe src="${VIDEO}"></iframe>`),
   markup: page({ defaultMode: 'opt-in' }, `<iframe data-consent-category="analytics" data-src="https://widget.example.org/embed"></iframe>`),
   other: page({ defaultMode: 'opt-in' }, `<iframe src="https://js.stripe.com/v3/elements"></iframe>`),
+  // lazysizes' default iframe mode: it navigates the frame itself, so no src setter is involved.
+  lazysizes: page({ defaultMode: 'opt-in' }, `<iframe class="lazyload" data-src="${VIDEO}"></iframe><script>
+    setTimeout(() => { const f = document.querySelector('.lazyload'); const src = f.getAttribute('data-src');
+      if (src) { f.contentWindow.location.replace(src); } f.className = 'lazyloaded'; }, 50);
+  </script>`),
+  sandboxed: page({ defaultMode: 'opt-in' }, `<iframe sandbox="allow-scripts allow-presentation" src="${VIDEO}"></iframe>`),
+  maps: page({ defaultMode: 'opt-in' }, `<iframe src="https://www.google.com/maps?q=Baltimore&output=embed"></iframe>`),
+  once: page({ defaultMode: 'opt-in', reloadOnRevoke: false }, `<iframe src="${VIDEO}"></iframe>`),
   hostile: page({
     defaultMode: 'opt-in',
     embedStyles: 'button { color: red } </style><script>parent.hacked = 1</script>',
@@ -61,7 +69,7 @@ after(() => server.close());
 // A context where YouTube (and the other fake vendors) answer after 150 ms and set a cookie.
 async function open(browser, name) {
   const context = await browser.newContext();
-  await context.route(/^https:\/\/(www\.youtube\.com|widget\.example\.org|js\.stripe\.com)\//, async (route) => {
+  await context.route(/^https:\/\/(www\.youtube\.com|www\.google\.com|widget\.example\.org|js\.stripe\.com)\//, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     await route.fulfill({
       status: 200,
@@ -74,11 +82,11 @@ async function open(browser, name) {
   await page.goto(`${base}/${name}`, { waitUntil: 'load' });
   await page.waitForTimeout(600);
   // Vendor documents that actually loaded in a frame (a request the gate cancelled never commits).
-  const answered = { get length() { return page.frames().filter((f) => /^https:\/\/(www\.youtube\.com|widget\.example\.org|js\.stripe\.com)\//.test(f.url())).length; } };
+  const answered = { get length() { return page.frames().filter((f) => /^https:\/\/(www\.youtube\.com|widget\.example\.org|js\.stripe\.com)\//.test(f.url()) || /^https:\/\/www\.google\.com\//.test(f.url())).length; } };
   const vendorCookies = async () => (await context.cookies()).filter((c) => c.name === 'VISITOR_INFO1_LIVE').length;
   const iframes = () => page.$$eval('iframe', (list) => list.map((f) => ({
     src: f.getAttribute('src'),
-    dataSrc: f.getAttribute('data-src'),
+    dataSrc: f.getAttribute('data-consent-src'),
     blocked: f.getAttribute('data-consent-blocked'),
     loaded: f.hasAttribute('data-consent-loaded'),
     placeholder: (f.getAttribute('srcdoc') || '').includes('Load Content'),
@@ -166,6 +174,15 @@ for (const [engineName, engine] of Object.entries(engines)) {
       await context.close();
     });
 
+    test('a loading="lazy" embed on screen loads when its category is granted (WordPress markup)', async () => {
+      const { context, page, answered } = await open(browser, 'lazy');
+      await page.evaluate(() => window.Anubis.saveChoices({ marketing: true }));
+      await page.waitForTimeout(1000);
+      assert.equal(answered.length, 1);
+      assert.equal(await page.$eval('iframe', (f) => f.getAttribute('loading')), 'lazy', 'keeps its loading attribute');
+      await context.close();
+    });
+
     test('opt-out visitors get embeds straight away', async () => {
       const { context, iframes, answered } = await open(browser, 'optOut');
       const [frame] = await iframes();
@@ -211,6 +228,64 @@ for (const [engineName, engine] of Object.entries(engines)) {
       const other = await open(browser, 'other');
       assert.equal((await other.iframes())[0].src, 'https://js.stripe.com/v3/elements', 'payment fields are not embeds');
       await other.context.close();
+    });
+    test('a lazysizes iframe is held: the lazy loader finds no URL to navigate to', async () => {
+      const { context, page, answered, iframes } = await open(browser, 'lazysizes');
+      assert.equal(answered.length, 0, 'YouTube never loaded');
+      const [frame] = await iframes();
+      assert.equal(frame.blocked, 'youtube');
+      assert.equal(frame.dataSrc, VIDEO);
+      await page.evaluate(() => window.Anubis.saveChoices({ marketing: true }));
+      await page.waitForTimeout(600);
+      assert.equal((await iframes())[0].src, VIDEO, 'loads once allowed');
+      await context.close();
+    });
+
+    test('an iframe held without a src (markup, lazy loaders) still shows a working placeholder', async () => {
+      for (const name of ['markup', 'lazysizes']) {
+        const { context, page, answered } = await open(browser, name);
+        const text = await page.$eval('iframe', (f) => f.contentDocument && f.contentDocument.body ? f.contentDocument.body.innerText : '');
+        assert.ok(text.includes('Load Content'), `${name}: placeholder rendered, not a blank frame`);
+        await page.frameLocator('iframe').locator('button[data-load]').click({ force: true });
+        await page.waitForTimeout(600);
+        assert.equal(answered.length, 1, `${name}: Load Content loads it`);
+        await context.close();
+      }
+    });
+
+    test('a sandboxed embed still gets a working placeholder, and keeps its sandbox', async () => {
+      const { context, page, iframes } = await open(browser, 'sandboxed');
+      assert.equal((await iframes())[0].blocked, 'youtube');
+      // A real mouse click at the button (Playwright's frame locator can't enter a frame that was
+      // sandboxed when created, in Firefox; the page itself handles it fine).
+      const at = await page.$eval('iframe', (f) => {
+        const frame = f.getBoundingClientRect();
+        const button = f.contentDocument.querySelector('[data-load]').getBoundingClientRect();
+        return { x: frame.left + button.left + button.width / 2, y: frame.top + button.top + button.height / 2 };
+      });
+      await page.mouse.click(at.x, at.y);
+      await page.waitForTimeout(600);
+      assert.equal((await iframes())[0].src, VIDEO);
+      assert.equal(await page.$eval('iframe', (f) => f.getAttribute('sandbox')), 'allow-scripts allow-presentation');
+      await context.close();
+    });
+
+    test('the classic Google Maps embed URL (/maps?…&output=embed) is held', async () => {
+      const { context, answered, iframes } = await open(browser, 'maps');
+      assert.equal(answered.length, 0);
+      assert.equal((await iframes())[0].blocked, 'googleMaps');
+      await context.close();
+    });
+
+    test('an embed loaded once from its placeholder stops on Reject All', async () => {
+      const { context, page, iframes } = await open(browser, 'once');
+      await page.frameLocator('iframe').locator('button[data-load]').click({ force: true });
+      await page.waitForTimeout(600);
+      assert.equal((await iframes())[0].src, VIDEO);
+      await page.evaluate(() => window.Anubis.rejectAll());
+      await page.waitForTimeout(300);
+      assert.equal((await iframes())[0].blocked, 'youtube', 'back to its placeholder');
+      await context.close();
     });
   });
 }

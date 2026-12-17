@@ -1,4 +1,5 @@
 import { readMirroredObject, writeMirroredObject } from './storage.js';
+import { normalizeStorageGuard } from './storage-guard.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REGION_COOKIE_FALLBACK_KEY = 'consent-region';
@@ -111,6 +112,10 @@ export const DEFAULT_OPTIONS = {
   // click on their placeholder. `false` turns this off; `{ vendors: { youtube: 'analytics' } }`
   // changes a vendor's category, `{ vendors: { googleMaps: false } }` exempts one.
   embeds: true,
+  // Drop cookie/localStorage/sessionStorage writes for registry (`cookies`) names whose category
+  // isn't granted: a safety net for tags that weren't gated. Off by default; `true`, or
+  // { cookies, localStorage, sessionStorage, unknown: 'allow' | 'block' }.
+  storageGuard: false,
   // Extra CSS for the embed placeholder (its own document: body, p, strong, button, label).
   embedStyles: '',
   reloadOnRevoke: true,
@@ -818,6 +823,7 @@ function finalizeOptions(baseOptions, region) {
   options.cookieDomain = normalizeCookieDomain(options.cookieDomain);
   options.revokeCookies = options.revokeCookies === 'registry' ? 'registry' : 'all';
   options.embeds = normalizeEmbeds(options.embeds);
+  options.storageGuard = normalizeStorageGuard(options.storageGuard);
   // Placed inside a <style> element: a closing tag would end it early.
   options.embedStyles = typeof options.embedStyles === 'string' ? options.embedStyles.replace(/<\/style/gi, '') : '';
   options.waitForUpdate = normalizeWaitForUpdate(options.waitForUpdate);

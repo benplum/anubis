@@ -34,7 +34,7 @@
       "id": "googleMaps",
       "name": "Google Maps",
       "category": "marketing",
-      "pattern": "^(?:www\\.google\\.[a-z.]+\\/maps\\/embed|maps\\.google\\.[a-z.]+\\/maps)"
+      "pattern": "^(?:(?:www|maps)\\.)?google\\.[a-z.]+\\/maps(?:\\/(?:d\\/)?embed|\\/?$)"
     },
     {
       "id": "spotify",

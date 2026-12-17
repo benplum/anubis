@@ -280,14 +280,14 @@ The status is plain inline text, not a notification, which § 7025(f)(3) express
 
 Third-party embeds set cookies the moment their iframe loads, so Anubis holds them until their consent category is allowed, with no markup needed. Because Anubis loads first in `<head>`, it sees every iframe the parser, a CMS or a script inserts, and stops the known vendors' iframes before their request completes (tested in Chromium, WebKit and Firefox against live YouTube: no cookies, no frame). Chromium may still start the request before it is cancelled; for an airtight block, use markup (below).
 
-A held iframe keeps its element, size and wrappers (theme layout is untouched): its URL moves to `data-src` and a placeholder fills it, with **Load Content** and **Always allow {vendor}**.
+A held iframe keeps its element, size and wrappers (theme layout is untouched): its URL moves to `data-consent-src` and a placeholder fills it, with **Load Content** and **Always allow {vendor}**. Lazy-loaded embeds (`data-src` or `data-lazy-src`, as lazysizes, Smush, Autoptimize and WP Rocket write them) are held the same way, and their lazy attribute is emptied so the lazy loader finds nothing to load. A `sandbox` attribute is set aside while the placeholder shows and restored before the embed loads.
 
 - **Load Content** loads that embed only, this page view. It grants nothing else.
 - **Always allow {vendor}** remembers that vendor (stored apart from the banner choice under `{storageKey}-embeds`, so it doesn't count as answering the banner). It never grants a category.
 - Granting the category (Accept All, or the category in the dialog) loads every embed in it, without a reload.
-- **Reject All** forgets every allowance, and turning a category from on to off forgets its vendors'. Embeds that were playing go back to their placeholder.
+- **Reject All** forgets every allowance (and every Load Content), and turning a category from on to off forgets its vendors'. Embeds that were playing go back to their placeholder.
 
-Built-in vendors (`dist/embeds.json`): YouTube (`youtube`, also youtube-nocookie.com) and Google Maps (`googleMaps`), Spotify, SoundCloud, X, Instagram, Facebook, TikTok, LinkedIn: `marketing`. Vimeo, Wistia, Vidyard, Loom: `analytics`. Calendly, Typeform: `preferences`. Anything else on another site is left alone (payment fields, captchas and booking widgets must keep working).
+Built-in vendors (`dist/embeds.json`): YouTube (`youtube`, also youtube-nocookie.com) and Google Maps (`googleMaps`: `/maps/embed`, `/maps?…&output=embed`, My Maps), Spotify, SoundCloud, X, Instagram, Facebook, TikTok, LinkedIn: `marketing`. Vimeo, Wistia, Vidyard, Loom: `analytics`. Calendly, Typeform: `preferences`. Anything else on another site is left alone (payment fields, captchas and booking widgets must keep working).
 
 ```js
 window.ConsentOptions = {
@@ -306,11 +306,29 @@ window.ConsentOptions = {
 
 Text keys (per locale; `{vendor}` is replaced, plain text): `embedTitle`, `embedDescription`, `buttonLoadEmbed`, `embedRemember`. API: `Anubis.getEmbedAllowances()`, `Anubis.allowEmbed(vendorId)`. Events: `consent:embed-blocked`, `consent:embed-allowed` (`{ vendor, remember }`), `consent:embed-missed` (an iframe in the page before Anubis loaded).
 
+## Storage guard (off by default)
+
+A safety net for tags that weren't gated: with `storageGuard: true`, Anubis drops writes to cookies, localStorage and sessionStorage for names your `cookies` registry puts in a category the visitor hasn't granted. Names are matched like the registry (`_ga_*` patterns); necessary categories always pass.
+
+```js
+window.ConsentOptions = {
+  storageGuard: true, // or { cookies: true, localStorage: true, sessionStorage: false, unknown: 'allow' | 'block' }
+  cookies: [{ name: '_ga', category: 'analytics' }, { name: '_ga_*', category: 'analytics' }, { name: '_hj*', category: 'analytics' }],
+};
+```
+
+- Catches `document.cookie`, the Cookie Store API, `localStorage.setItem` and `localStorage.key = …`, and the same in same-origin iframes. Tested in Chromium, WebKit and Firefox, including a live GA4 tag that never saw Consent Mode: no `_ga` or `_ga_*` cookies.
+- Deletions always go through, and so does Anubis's own storage. Names not in the registry are allowed unless `unknown: 'block'` (which breaks logins and carts unless the registry is complete).
+- A granted category's names are written again from then on. On revoke, listed localStorage and sessionStorage keys in the revoked categories are cleared along with cookies.
+- Each blocked name raises `consent:storage-blocked` (`{ type, name, category }`) once per page view, and `Anubis.getBlockedStorage()` lists them: use it to find tags that need gating.
+- Limits: server-set cookies (`Set-Cookie` headers), other sites' cookies and IndexedDB are out of reach, and a tag whose cookie is dropped may still send data. Gating tags (Consent Mode, `data-consent-category`, integrations) stays the main control. `window.localStorage` becomes a proxy of the real one, so `event.storageArea === localStorage` is false in `storage` events.
+
 ## Events
 
 - `consent:ready`
 - `consent:updated`
 - `consent:revoked`
+- `consent:embed-blocked`, `consent:embed-allowed`, `consent:embed-missed` (see Embeds)
 
 `consent:ready` and `consent:updated` details include `state`, `region`, `version`, `mode`, `locale`, and `optOutStatus`.
 
@@ -564,16 +582,12 @@ python3 -m http.server 4173
 
 Then open `http://localhost:4173/demo/`.
 
-Demo includes:
+The demo is one page that shows everything live:
 
-- Preset selector (`default`, `dialog-first`, `accept-only`, `opt-out-except-eu-ca`)
-- Theme selector (`none`, `light`, `dark`) via query param `?theme=`
-- Developer triggers and live event/state logging
-- In-browser configurator at `demo/configurator.html` (left-side options, right-side preview + JSON)
-
-Demo pages (`index`, `preview`, `configurator`) use Bulma CSS from CDN for baseline styling:
-
-- `https://cdn.jsdelivr.net/npm/bulma@1.0.2/css/bulma.min.css`
+- Setup: presets (opt-in, opt-out, dialog first, accept only, by region), theme, a simulated GPC signal and custom embed placeholder styles, all as query parameters
+- Consent state: categories, gated scripts (external and inline) as they run, mode, region, sale/sharing status and always-allowed embeds
+- Embeds: YouTube (`loading="lazy"`, as WordPress outputs it), Vimeo, Google Maps, a lazysizes-style lazy embed, one added by script, and any iframe gated by markup, each with its live status
+- Event log: consent and embed events as they fire; Reset forgets every choice and allowance
 
 ## Notes / limits
 
@@ -589,7 +603,9 @@ Demo pages (`index`, `preview`, `configurator`) use Bulma CSS from CDN for basel
 - Embeds: iframes from known vendors (YouTube, Vimeo, Wistia, Vidyard, Loom, Google Maps, Spotify, SoundCloud, X, Instagram, Facebook, TikTok, LinkedIn, Calendly, Typeform) wait for their consent category behind a placeholder, wherever they come from (parser, CMS, script, lazy loader). On by default; `embeds: false` turns it off. See Embeds.
 - The placeholder loads one embed, or always allows its vendor; neither grants a category. Reject All and turning a category off forget the allowances.
 - `data-consent-category` works on iframes (with `data-src`); `data-consent-embed="allow"` exempts one.
+- Held URLs live in `data-consent-src` (lazy-loader attributes are emptied, so lazysizes can't navigate the frame itself). Sandboxed embeds get a working placeholder; on-screen `loading="lazy"` embeds load in WebKit once allowed; Load Content stops on Reject All; the classic Google Maps `?output=embed` URL is recognized.
 - New options `embeds`, `embedStyles`; text keys `embedTitle`, `embedDescription`, `buttonLoadEmbed`, `embedRemember`; API `getEmbedAllowances()`, `allowEmbed()`; events `consent:embed-blocked`, `consent:embed-allowed`, `consent:embed-missed`.
+- Storage guard (`storageGuard`, off by default): drops cookie, localStorage and sessionStorage writes for registry names in categories that aren't granted, reports each (`consent:storage-blocked`, `getBlockedStorage()`), and clears listed storage keys on revoke. See Storage guard.
 - New `dist/embeds.json` manifest. Browser tests (`npm test`, Chromium, WebKit, Firefox).
 
 ### v1.7.0

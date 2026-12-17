@@ -3,513 +3,384 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Consent Demo</title>
-    <link rel="stylesheet" href="/demo/css/main.css" />
+    <title>Anubis Demo</title>
+    <link rel="stylesheet" href="./css/main.css" />
     <script>
-      // Simulate a Global Privacy Control signal with ?gpc=1.
-      if (new URLSearchParams(window.location.search).get('gpc') === '1') {
-        Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {
-          get: () => true,
-          configurable: true,
-        });
-      }
+      // Demo setup from the query string: ?preset= ?theme= ?gpc=1 ?placeholder=custom
+      (function () {
+        const params = new URLSearchParams(window.location.search);
 
-      const preset = new URLSearchParams(window.location.search).get('preset') || 'default';
-      const allowedThemes = new Set(['none', 'light', 'dark']);
-      const requestedTheme = new URLSearchParams(window.location.search).get('theme');
-      const initialTheme = allowedThemes.has(requestedTheme) ? requestedTheme : 'light';
-
-      window.ConsentOptions = {
-        styles: initialTheme === 'none' ? '' : `../dist/css/theme-${initialTheme}.css`,
-        // version: 1,
-        // defaultMode: 'opt-out',
-        // storageDuration: 180,
-        // links: [
-        //   { title: 'Privacy policy', url: '#privacy' },
-        //   { title: 'Cookie policy', url: '#cookies' },
-        // ],
-        // i18n: {
-        //   locales: {
-        //     en: {
-        //       bannerTitle: 'Privacy choices',
-        //       bannerDescription: 'Control consent categories for this demo page.',
-        //       buttonAccept: 'Accept all',
-        //       buttonReject: 'Reject all',
-        //       buttonManage: 'Manage',
-        //       dialogTitle: 'Consent settings',
-        //       dialogDescription: 'Enable categories you want to allow.',
-        //       buttonSave: 'Save',
-        //       buttonCancel: 'Cancel',
-        //       labelRequired: 'Always active',
-        //       categories: {
-        //         necessary: { label: 'Necessary', description: 'Always required.' },
-        //         marketing: { label: 'Marketing', description: 'Ads and related storage.' },
-        //         analytics: { label: 'Analytics', description: 'Measurement scripts.' },
-        //         preferences: { label: 'Preferences', description: 'Personalization settings.' },
-        //       },
-        //     },
-        //   },
-        // },
-      };
-
-      if (preset === 'dialog-first') {
-        window.ConsentOptions.actions = {
-          banner: [
-            { id: 'open', variant: 'primary', label: 'Review choices' },
-          ],
-          dialog: {
-            header: [
-              { id: 'close', variant: 'icon', label: 'Close dialog', closeDialog: true },
-            ],
-            footer: [
-              { id: 'reject', labelKey: 'buttonReject', closeDialog: true },
-              { id: 'accept', labelKey: 'buttonAccept', closeDialog: true },
-              { id: 'save', variant: 'primary', labelKey: 'buttonSave', closeDialog: true },
-            ],
-          },
-        };
-      } else if (preset === 'accept-only') {
-        window.ConsentOptions.actions = {
-          banner: [
-            { id: 'accept', variant: 'primary', label: 'Accept all' },
-            { id: 'open', variant: 'link', label: 'Customize' },
-          ],
-          dialog: {
-            header: [
-              { id: 'close', variant: 'icon', label: 'Close dialog', closeDialog: true },
-            ],
-            footer: [
-              { id: 'reject', labelKey: 'buttonReject', closeDialog: true },
-              { id: 'save', variant: 'primary', labelKey: 'buttonSave', closeDialog: true },
-            ],
-          },
-        };
-      } else if (preset === 'opt-out-except-eu-ca') {
-        window.ConsentOptions.defaultMode = 'opt-in';
-        window.ConsentOptions.regionTimeout = 1200;
-        window.ConsentOptions.waitForUpdate = 2000;
-        window.ConsentOptions.regionCache = true;
-        window.ConsentOptions.regionKey = 'consent-region';
-        window.ConsentOptions.regionDuration = 1;
-        window.ConsentOptions.regionOverrides = {
-          NON_EU_CA: {
-            defaultMode: 'opt-out',
-            defaultConsent: {
-              ad_storage: 'granted',
-              ad_user_data: 'granted',
-              ad_personalization: 'granted',
-              analytics_storage: 'granted',
-              functionality_storage: 'granted',
-              personalization_storage: 'granted',
-            },
-          },
-          EU: {
-            defaultMode: 'opt-in',
-          },
-          'US-CA': {
-            defaultMode: 'opt-in',
-          },
-        };
-
-        window.ConsentOptions.regionResolver = async () => {
-          try {
-            const response = await fetch('https://privacyauthenticator.com/location', {
-              method: 'GET',
-              headers: { Accept: 'application/json' },
-              credentials: 'omit',
-              cache: 'no-store',
-            });
-
-            if (!response.ok) {
-              return '';
-            }
-
-            const data = await response.json();
-            const country = String(data?.country || data?.countryCode || '').trim().toUpperCase();
-            const region = String(data?.region || data?.state || '').trim().toUpperCase();
-
-            if (!country) {
-              return '';
-            }
-
-            if (country === 'US') {
-              if (region === 'CA' || region === 'CALIFORNIA') {
-                return 'US-CA';
-              }
-              return 'NON_EU_CA';
-            }
-
-            const euCountryCodes = new Set([
-              'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR',
-              'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK',
-              'SI', 'ES', 'SE',
-            ]);
-
-            if (euCountryCodes.has(country)) {
-              return 'EU';
-            }
-
-            return 'NON_EU_CA';
-          } catch (_error) {
-            return '';
-          }
-        };
-      }
-      
-      window.ConsentOptions.cookies = [
-        {
-          "name": "wp-wpml_current_language",
-          "category": "Functional",
-          "vendor": "WPML",
-          "domain": "www.dolesunshine.com",
-          "path": "/",
-          "expires": null,
-          "httpOnly": false,
-          "secure": false
-        },
-        {
-          "name": "SRM_B",
-          "category": "Functional",
-          "vendor": "Bing / Microsoft",
-          "domain": ".c.bing.com",
-          "path": "/",
-          "expires": 1814990564.468552,
-          "httpOnly": false,
-          "secure": true
-        },
-        {
-          "name": "_pin_unauth",
-          "category": "Marketing",
-          "vendor": "Pinterest",
-          "domain": ".dolesunshine.com",
-          "path": "/",
-          "expires": 1812830564,
-          "httpOnly": false,
-          "secure": false
-        },
-        {
-          "name": "_ttp",
-          "category": "Marketing",
-          "vendor": "TikTok",
-          "domain": ".dolesunshine.com",
-          "path": "/",
-          "expires": 1814990563,
-          "httpOnly": false,
-          "secure": false
-        },
-        {
-          "name": "A3",
-          "category": "Marketing",
-          "vendor": "Yahoo",
-          "domain": ".yahoo.com",
-          "path": "/",
-          "expires": 1812852163.777196,
-          "httpOnly": true,
-          "secure": true
-        },
-        {
-          "name": "dole_geo_settings",
-          "category": "Necessary",
-          "vendor": "Unknown",
-          "domain": "www.dolesunshine.com",
-          "path": "/",
-          "expires": 1781899363,
-          "httpOnly": false,
-          "secure": false
-        },
-        {
-          "name": "CLID",
-          "category": "Analytics",
-          "vendor": "Microsoft",
-          "domain": "www.clarity.ms",
-          "path": "/",
-          "expires": 1812830563.384513,
-          "httpOnly": true,
-          "secure": true
-        },
-        {
-          "name": "BVBRANDID",
-          "category": "Analytics",
-          "vendor": "Bazaar Voice",
-          "domain": ".dolesunshine.com",
-          "path": "/",
-          "expires": 1812830564,
-          "httpOnly": false,
-          "secure": true
+        // Simulate a Global Privacy Control signal.
+        if (params.get('gpc') === '1') {
+          Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true });
         }
-      ];
-      
-      console.log(window.ConsentOptions);
-      
-      console.log(navigator.globalPrivacyControl);
-      
-      window.AnubisDebugOptions = { mode: 'console' };
+
+        const theme = ['none', 'light', 'dark'].includes(params.get('theme')) ? params.get('theme') : 'light';
+        const preset = params.get('preset') || 'default';
+
+        const options = {
+          styles: theme === 'none' ? '' : `../dist/css/theme-${theme}.css`,
+          reloadOnRevoke: false, // keep the demo's log and embeds on screen when consent is withdrawn
+          links: [
+            { title: 'Privacy policy', url: '#privacy' },
+          ],
+          // Cookie registry shown in the preferences dialog (normally scanner output).
+          cookies: [
+            { name: '_ga', category: 'Analytics', vendor: 'Google Analytics', domain: '.example.com', path: '/', expires: 1814990564, httpOnly: false, secure: false },
+            { name: 'CLID', category: 'Analytics', vendor: 'Microsoft Clarity', domain: 'www.clarity.ms', path: '/', expires: 1812830563, httpOnly: true, secure: true },
+            { name: '_pin_unauth', category: 'Marketing', vendor: 'Pinterest', domain: '.example.com', path: '/', expires: 1812830564, httpOnly: false, secure: false },
+            { name: '_ttp', category: 'Marketing', vendor: 'TikTok', domain: '.example.com', path: '/', expires: 1814990563, httpOnly: false, secure: false },
+            { name: 'VISITOR_INFO1_LIVE', category: 'Marketing', vendor: 'YouTube', domain: '.youtube.com', path: '/', expires: 1814990563, httpOnly: true, secure: true },
+            { name: 'wp-wpml_current_language', category: 'Functional', vendor: 'WPML', domain: 'www.example.com', path: '/', expires: null, httpOnly: false, secure: false },
+          ],
+        };
+
+        if (params.get('placeholder') === 'custom') {
+          // Brand the embed placeholder (it is its own document: body, p, strong, button, label).
+          options.embedStyles = 'body{background:#0b3d2e;color:#ecfdf5} button{background:#f5c542;color:#1c1917;border-radius:999px}';
+        }
+
+        if (preset === 'opt-out') {
+          options.defaultMode = 'opt-out';
+        } else if (preset === 'dialog-first') {
+          options.actions = {
+            banner: [{ id: 'open', variant: 'primary', label: 'Review choices' }],
+            dialog: {
+              header: [{ id: 'close', variant: 'icon', label: 'Close dialog', closeDialog: true }],
+              footer: [
+                { id: 'reject', labelKey: 'buttonReject', closeDialog: true },
+                { id: 'accept', labelKey: 'buttonAccept', closeDialog: true },
+                { id: 'save', variant: 'primary', labelKey: 'buttonSave', closeDialog: true },
+              ],
+            },
+          };
+        } else if (preset === 'accept-only') {
+          options.actions = {
+            banner: [
+              { id: 'accept', variant: 'primary', label: 'Accept all' },
+              { id: 'open', variant: 'link', label: 'Customize' },
+            ],
+            dialog: {
+              header: [{ id: 'close', variant: 'icon', label: 'Close dialog', closeDialog: true }],
+              footer: [
+                { id: 'reject', labelKey: 'buttonReject', closeDialog: true },
+                { id: 'save', variant: 'primary', labelKey: 'buttonSave', closeDialog: true },
+              ],
+            },
+          };
+        } else if (preset === 'opt-out-except-eu-ca') {
+          // Opt-in until the region is known; opt-out outside the EU and California.
+          Object.assign(options, {
+            defaultMode: 'opt-in',
+            regionTimeout: 1200,
+            waitForUpdate: 2000,
+            regionCache: true,
+            regionKey: 'consent-region',
+            regionDuration: 1,
+            regionOverrides: {
+              NON_EU_CA: {
+                defaultMode: 'opt-out',
+                defaultConsent: {
+                  ad_storage: 'granted',
+                  ad_user_data: 'granted',
+                  ad_personalization: 'granted',
+                  analytics_storage: 'granted',
+                  functionality_storage: 'granted',
+                  personalization_storage: 'granted',
+                },
+              },
+              EU: { defaultMode: 'opt-in' },
+              'US-CA': { defaultMode: 'opt-in' },
+            },
+            regionResolver: async () => {
+              try {
+                const response = await fetch('https://privacyauthenticator.com/location', {
+                  headers: { Accept: 'application/json' },
+                  credentials: 'omit',
+                  cache: 'no-store',
+                });
+                if (!response.ok) {
+                  return '';
+                }
+                const data = await response.json();
+                const country = String(data?.country || data?.countryCode || '').trim().toUpperCase();
+                const region = String(data?.region || data?.state || '').trim().toUpperCase();
+                if (!country) {
+                  return '';
+                }
+                if (country === 'US') {
+                  return region === 'CA' || region === 'CALIFORNIA' ? 'US-CA' : 'NON_EU_CA';
+                }
+                const eu = ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE',
+                  'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE'];
+                return eu.includes(country) ? 'EU' : 'NON_EU_CA';
+              } catch (_error) {
+                return '';
+              }
+            },
+          });
+        }
+
+        window.ConsentOptions = options;
+        window.AnubisDebugOptions = { mode: 'console' };
+
+        // Events fire while the page is still parsing (embeds are held as they arrive), before the
+        // demo's own script runs: buffer them for the log.
+        window.demoEvents = [];
+        ['consent:ready', 'consent:updated', 'consent:revoked', 'consent:embed-blocked', 'consent:embed-allowed',
+          'consent:embed-missed', 'demo:script-ran'].forEach((name) => {
+          document.addEventListener(name, (event) => {
+            window.demoEvents.push({ name, detail: event.detail, at: new Date() });
+            if (typeof window.demoOnEvent === 'function') {
+              window.demoOnEvent(window.demoEvents[window.demoEvents.length - 1]);
+            }
+          });
+        });
+
+        // Gated demo scripts report here when they run.
+        window.demoScriptRan = (category) => {
+          window.demoRan = window.demoRan || {};
+          window.demoRan[category] = true;
+          document.dispatchEvent(new CustomEvent('demo:script-ran', { detail: { category } }));
+        };
+      }());
     </script>
     <script src="../dist/js/consent.bundled.js"></script>
     <script src="../dist/js/debugger.js"></script>
-    
-    
-    <script type="text/plain" data-consent-category="marketing">
-      console.log('Test');
-    </script>
-    
-    <script type="text/plain" data-type="text/javascript" data-consent-category="analytics">
-      console.log('[demo] inline analytics script executed');
-    </script>
-    <script type="text/plain" data-type="text/javascript" data-consent-category="marketing">
-      console.log('[demo] inline marketing script executed');
-    </script>
-    <script type="text/plain" data-type="text/javascript" data-consent-category="preferences">
-      console.log('[demo] inline preferences script executed');
-    </script>
-    
+
+    <!-- Inline scripts held until their category is allowed -->
+    <script type="text/plain" data-type="text/javascript" data-consent-category="analytics">window.demoScriptRan('analytics-inline');</script>
+    <script type="text/plain" data-type="text/javascript" data-consent-category="marketing">window.demoScriptRan('marketing-inline');</script>
+    <script type="text/plain" data-type="text/javascript" data-consent-category="preferences">window.demoScriptRan('preferences-inline');</script>
   </head>
   <body>
-    
-    <main>
-
-      <h1>Consent Demo</h1>
-        
-      <a class="btn btn-link" href="./configurator.html">Open Configurator</a>
-
-      <h2>Preset Layouts</h2>
-      <div>
-        <a class="btn btn-primary" href="?preset=default">Defaults</a>
-        <a class="btn btn-primary" href="?preset=dialog-first">Dialog First</a>
-        <a class="btn btn-primary" href="?preset=accept-only">Accept Only</a>
-        <a class="btn btn-primary" href="?preset=opt-out-except-eu-ca">Opt-Out (Except EU/CA)</a>
+    <header class="masthead">
+      <div class="wrap">
+        <p class="eyebrow">Anubis</p>
+        <h1>Consent demo</h1>
+        <p class="lede">
+          Everything on this page is live: the banner, the scripts and the embeds below all wait for consent.
+          Change the setup, make a choice, and watch what loads.
+        </p>
       </div>
+    </header>
 
-      <h2>Theme</h2>
-      <div>
-        <button class="btn" type="button" data-theme="none">None</button>
-        <button class="btn" type="button" data-theme="light">Light</button>
-        <button class="btn" type="button" data-theme="dark">Dark</button>
-      </div>
+    <main class="wrap">
+      <section class="panel" aria-labelledby="setup-title">
+        <h2 id="setup-title">Setup</h2>
+        <p class="help">Each option reloads the page with a query parameter. Your saved choice carries over; use Reset to start fresh.</p>
+        <div class="setup">
+          <div class="field">
+            <span class="field-label">Preset</span>
+            <div class="seg">
+              <a href="#" data-set="preset=default">Opt-in</a>
+              <a href="#" data-set="preset=opt-out">Opt-out</a>
+              <a href="#" data-set="preset=dialog-first">Dialog first</a>
+              <a href="#" data-set="preset=accept-only">Accept only</a>
+              <a href="#" data-set="preset=opt-out-except-eu-ca">By region</a>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">Theme</span>
+            <div class="seg">
+              <a href="#" data-set="theme=light">Light</a>
+              <a href="#" data-set="theme=dark">Dark</a>
+              <a href="#" data-set="theme=none">None</a>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">Global Privacy Control</span>
+            <div class="seg">
+              <a href="#" data-set="gpc=0">Off</a>
+              <a href="#" data-set="gpc=1">On</a>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">Embed placeholder</span>
+            <div class="seg">
+              <a href="#" data-set="placeholder=default">Default</a>
+              <a href="#" data-set="placeholder=custom">Custom styles</a>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      <h2>Privacy Signal</h2>
-      <div>
-        <a class="btn" href="?gpc=0" data-gpc-link="0">GPC Off</a>
-        <a class="btn" href="?gpc=1" data-gpc-link="1">GPC On</a>
-      </div>
+      <section class="panel" aria-labelledby="state-title">
+        <div class="panel-head">
+          <h2 id="state-title">Consent</h2>
+          <div class="actions">
+            <button class="btn" type="button" data-consent="open">Preferences</button>
+            <button class="btn" type="button" data-consent="reject">Reject all</button>
+            <button class="btn btn-primary" type="button" data-consent="accept">Accept all</button>
+          </div>
+        </div>
+        <div class="grid grid-3">
+          <div>
+            <h3>Categories</h3>
+            <ul class="status-list" id="categories"></ul>
+          </div>
+          <div>
+            <h3>Gated scripts</h3>
+            <ul class="status-list" id="scripts"></ul>
+          </div>
+          <div>
+            <h3>Visitor</h3>
+            <dl class="facts">
+              <dt>Mode</dt><dd id="factMode">…</dd>
+              <dt>Region</dt><dd id="factRegion">…</dd>
+              <dt>GPC</dt><dd id="factGpc">…</dd>
+              <dt>Sale/sharing</dt><dd id="factOptOut">…</dd>
+              <dt>Always-allowed embeds</dt><dd id="factAllowances">…</dd>
+            </dl>
+          </div>
+        </div>
+      </section>
 
-      <h2>Opt-Out Status</h2>
-      <p>
-        Sale/sharing status:
-        <code id="optOutValue">none</code>
-        &middot; Footer output:
-        <span class="consent-status-preview" data-consent-status></span>
-      </p>
-      <p class="help">
-        Any <code>[data-consent-status]</code> element shows &ldquo;Opt-Out Request Honored&rdquo; once
-        the visitor has opted out of sale/sharing (Reject, saved choices, or a GPC signal),
-        as required by CCPA regs &sect;&sect; 7025(c)(6) and 7026(g).
-      </p>
+      <section class="panel" aria-labelledby="embeds-title">
+        <h2 id="embeds-title">Embeds</h2>
+        <p class="help">
+          Known vendors' iframes are held behind a placeholder until their category is allowed, however they reach the page.
+          <strong>Load content</strong> loads one embed for this page view. <strong>Always allow</strong> remembers the vendor without granting the category.
+          Reject all forgets both.
+        </p>
 
-      <h2>Tools</h2>
-      <div>
-        <button class="btn" type="button" data-consent="open">Open Preferences</button>
-        <button class="btn" type="button" data-consent="accept">Accept All</button>
-        <button class="btn" type="button" data-consent="reject">Reject All</button>
-        <button class="btn" type="button" id="showState">Log Current State</button>
-        <button class="btn" type="button" id="resetAnubis">Reset Demo</button>
-      </div>
+        <div class="embeds">
+          <article class="embed-card">
+            <header>
+              <h3>YouTube</h3>
+              <span class="tag">marketing</span>
+            </header>
+            <p class="how">In the page markup, with <code>loading="lazy"</code>, as WordPress outputs it.</p>
+            <div class="frame">
+              <iframe data-demo loading="lazy" src="https://www.youtube.com/embed/aqz-KE-bpKQ" title="Big Buck Bunny on YouTube" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+            </div>
+            <p class="embed-status" aria-live="polite"></p>
+          </article>
 
-      <h2>Log</h2>
-      <pre id="log"></pre>
+          <article class="embed-card">
+            <header>
+              <h3>Vimeo</h3>
+              <span class="tag">analytics</span>
+            </header>
+            <p class="how">In the page markup. Vimeo counts as analytics by default.</p>
+            <div class="frame">
+              <iframe data-demo src="https://player.vimeo.com/video/76979871" title="The New Vimeo Player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+            </div>
+            <p class="embed-status" aria-live="polite"></p>
+          </article>
 
+          <article class="embed-card">
+            <header>
+              <h3>Google Maps</h3>
+              <span class="tag">marketing</span>
+            </header>
+            <p class="how">The classic <code>/maps?q=…&amp;output=embed</code> URL many themes use.</p>
+            <div class="frame">
+              <iframe data-demo src="https://www.google.com/maps?q=Baltimore,+MD&amp;output=embed" title="Map of Baltimore"></iframe>
+            </div>
+            <p class="embed-status" aria-live="polite"></p>
+          </article>
+
+          <article class="embed-card">
+            <header>
+              <h3>Lazy-loaded YouTube</h3>
+              <span class="tag">marketing</span>
+            </header>
+            <p class="how">A lazysizes-style <code>data-src</code> iframe. The lazy loader navigates the frame itself; Anubis empties <code>data-src</code> so it finds nothing to load.</p>
+            <div class="frame">
+              <iframe data-demo class="lazyload" data-src="https://www.youtube.com/embed/aqz-KE-bpKQ?start=30" title="Big Buck Bunny on YouTube (lazy)"></iframe>
+            </div>
+            <p class="embed-status" aria-live="polite"></p>
+          </article>
+
+          <article class="embed-card">
+            <header>
+              <h3>Added by script</h3>
+              <span class="tag">marketing</span>
+            </header>
+            <p class="how">Created with <code>createElement</code> after the page loads, as video players and page builders do.</p>
+            <div class="frame" id="scriptSlot">
+              <button class="btn btn-primary" type="button" id="insertEmbed">Insert a YouTube embed</button>
+            </div>
+            <p class="embed-status" aria-live="polite"></p>
+          </article>
+
+          <article class="embed-card">
+            <header>
+              <h3>Any iframe, by markup</h3>
+              <span class="tag">preferences</span>
+            </header>
+            <p class="how">OpenStreetMap isn't a known vendor, so this one opts in with <code>data-consent-category</code> and <code>data-src</code>.</p>
+            <div class="frame">
+              <iframe data-demo data-consent-category="preferences" data-src="https://www.openstreetmap.org/export/embed.html?bbox=-76.66%2C39.26%2C-76.56%2C39.32&amp;layer=mapnik" title="OpenStreetMap of Baltimore"></iframe>
+            </div>
+            <p class="embed-status" aria-live="polite"></p>
+          </article>
+        </div>
+
+        <details class="code">
+          <summary>Configuration used by these embeds</summary>
+<pre><code>&lt;!-- Known vendors need no markup: Anubis holds them by URL --&gt;
+&lt;iframe loading="lazy" src="https://www.youtube.com/embed/…"&gt;&lt;/iframe&gt;
+
+&lt;!-- Gate any other iframe (airtight: no src until allowed) --&gt;
+&lt;iframe data-consent-category="preferences" data-src="https://…"&gt;&lt;/iframe&gt;
+
+&lt;!-- Exempt one embed --&gt;
+&lt;iframe data-consent-embed="allow" src="https://www.youtube.com/embed/…"&gt;&lt;/iframe&gt;
+
+window.ConsentOptions = {
+  embeds: { vendors: { googleMaps: false, vimeo: 'marketing' } }, // exempt one, recategorize another
+  embedStyles: 'body { background: #0b3d2e } button { background: #f5c542 }',
+};</code></pre>
+        </details>
+      </section>
+
+      <section class="panel" aria-labelledby="log-title">
+        <div class="panel-head">
+          <h2 id="log-title">Event log</h2>
+          <div class="actions">
+            <button class="btn" type="button" id="clearLog">Clear</button>
+            <button class="btn btn-danger" type="button" id="resetDemo">Reset demo</button>
+          </div>
+        </div>
+        <p class="help">Consent and embed events as they fire, newest first. Reset forgets every choice and allowance, then reloads.</p>
+        <ol class="log" id="log" reversed></ol>
+      </section>
     </main>
 
-    <footer class="demo-footer">
+    <footer class="wrap site-footer">
       <a href="#" data-consent="open">Your Privacy Choices</a>
       <span class="consent-status" data-consent-status></span>
     </footer>
 
+    <!-- External scripts held until their category is allowed -->
+    <script data-consent-category="analytics" src="./js/analytics.js"></script>
+    <script data-consent-category="marketing" src="./js/marketing.js"></script>
+    <script data-consent-category="preferences" src="./js/preferences.js"></script>
+
+    <!-- A minimal lazysizes-style loader: navigates the frame itself when it nears the viewport. -->
     <script>
       (function () {
-        const params = new URLSearchParams(window.location.search);
-        const presetButtons = Array.from(document.querySelectorAll('a[href*="preset="]'));
-        const configuratorLink = document.querySelector('a[href*="configurator.html"]');
-
-        const syncDemoLinks = () => {
-          presetButtons.forEach((button) => {
-            const href = button.getAttribute('href') || '';
-            const hrefParams = new URLSearchParams(href.split('?')[1] || '');
-            const buttonPreset = hrefParams.get('preset') || 'default';
-            const nextParams = new URLSearchParams(params.toString());
-            nextParams.set('preset', buttonPreset);
-            button.setAttribute('href', `?${nextParams.toString()}`);
-
-            const isActive = buttonPreset === preset;
-            button.setAttribute('aria-current', isActive ? 'page' : 'false');
-            button.classList.toggle('btn-primary', isActive);
-          });
-
-          if (configuratorLink) {
-            configuratorLink.setAttribute('href', `./configurator.html?${params.toString()}`);
+        const unveil = (iframe) => {
+          const src = iframe.getAttribute('data-src');
+          if (src) {
+            iframe.contentWindow.location.replace(src);
           }
+          iframe.classList.replace('lazyload', 'lazyloaded');
         };
-
-        syncDemoLinks();
-
-        const allowedThemes = new Set(['none', 'light', 'dark']);
-        const initialTheme = params.get('theme');
-        let theme = allowedThemes.has(initialTheme) ? initialTheme : 'light';
-        const themeButtons = Array.from(document.querySelectorAll('[data-theme]'));
-
-        const applyTheme = (nextTheme, shouldReload = false) => {
-          if (!allowedThemes.has(nextTheme)) {
-            return;
-          }
-          theme = nextTheme;
-          params.set('theme', theme);
-          history.replaceState(null, '', `${location.pathname}?${params.toString()}`);
-          syncDemoLinks();
-
-          if (shouldReload) {
-            location.assign(`${location.pathname}?${params.toString()}`);
-            return;
-          }
-
-          themeButtons.forEach((button) => {
-            const isActive = button.getAttribute('data-theme') === theme;
-            button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-            button.classList.toggle('btn-primary', isActive);
-          });
-        };
-
-        themeButtons.forEach((button) => {
-          button.addEventListener('click', () => {
-            applyTheme(button.getAttribute('data-theme'), true);
-          });
-        });
-
-        applyTheme(theme);
-
-        const gpcActive = params.get('gpc') === '1';
-        document.querySelectorAll('[data-gpc-link]').forEach((link) => {
-          const nextParams = new URLSearchParams(params.toString());
-          nextParams.set('gpc', link.getAttribute('data-gpc-link'));
-          link.setAttribute('href', `?${nextParams.toString()}`);
-          const isActive = (link.getAttribute('data-gpc-link') === '1') === gpcActive;
-          link.setAttribute('aria-current', isActive ? 'page' : 'false');
-          link.classList.toggle('btn-primary', isActive);
-        });
-
-        const optOutValueNode = document.getElementById('optOutValue');
-        const showOptOutStatus = (event) => {
-          const status = event && event.detail && event.detail.optOutStatus;
-          if (status) {
-            optOutValueNode.textContent = status;
-          }
-        };
-        document.addEventListener('consent:ready', showOptOutStatus);
-        document.addEventListener('consent:updated', showOptOutStatus);
-        if (window.Anubis && typeof window.Anubis.getOptOutStatus === 'function') {
-          optOutValueNode.textContent = window.Anubis.getOptOutStatus();
-        }
-
-        const logNode = document.getElementById('log');
-        const pushLog = (label, payload) => {
-          const line = `[${new Date().toLocaleTimeString()}] ${label} ${payload ? JSON.stringify(payload) : ''}`;
-          logNode.textContent = `${line}\n${logNode.textContent}`;
-          console.log(label, payload || '');
-        };
-
-        const logStateOnLoad = () => {
-          if (!window.Anubis || typeof window.Anubis.getState !== 'function') {
-            return false;
-          }
-          pushLog('state:on-load', window.Anubis.getState());
-          return true;
-        };
-
-        document.addEventListener('consent:ready', (e) => pushLog('ready', e.detail));
-        document.addEventListener('consent:updated', (e) => pushLog('changed', e.detail));
-        document.addEventListener('consent:revoked', (e) => pushLog('revoked', e.detail));
-
-        if (!logStateOnLoad()) {
-          let attempts = 0;
-          const maxAttempts = 40;
-          const intervalId = setInterval(() => {
-            attempts += 1;
-            if (logStateOnLoad() || attempts >= maxAttempts) {
-              clearInterval(intervalId);
+        const observer = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              observer.unobserve(entry.target);
+              unveil(entry.target);
             }
-          }, 50);
-        }
-
-        document.getElementById('showState').addEventListener('click', () => {
-          if (!window.Anubis) {
-            pushLog('state', { error: 'Anubis API not ready' });
-            return;
-          }
-          pushLog('state', window.Anubis.getState());
-        });
-
-        const deleteCookie = (name) => {
-          const host = location.hostname || '';
-          const hostParts = host.split('.').filter(Boolean);
-          const domains = [''];
-          for (let i = 0; i < hostParts.length; i += 1) {
-            domains.push(`.${hostParts.slice(i).join('.')}`);
-            domains.push(hostParts.slice(i).join('.'));
-          }
-          Array.from(new Set(domains)).forEach((domain) => {
-            const domainPart = domain ? `; domain=${domain}` : '';
-            document.cookie = `${name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/${domainPart}`;
-            document.cookie = `${name}=; Max-Age=0; Path=/${domainPart}`;
           });
-        };
-
-        document.getElementById('resetAnubis').addEventListener('click', () => {
-          const storageKey = (window.ConsentOptions && window.ConsentOptions.storageKey) || 'consent-options';
-          const regionKey =
-            (window.ConsentOptions && typeof window.ConsentOptions.regionKey === 'string' && window.ConsentOptions.regionKey) ||
-            'consent-region';
-
-          try {
-            localStorage.removeItem(storageKey);
-            localStorage.removeItem('consent-options');
-            localStorage.removeItem(regionKey);
-            localStorage.removeItem('demo_preferences');
-          } catch (_error) {
-          }
-
-          deleteCookie(storageKey);
-          deleteCookie('consent-options');
-          deleteCookie(regionKey);
-          deleteCookie('demo_analytics');
-          deleteCookie('demo_marketing');
-
-          pushLog('reset', {
-            cleared: [
-              storageKey,
-              'consent-options',
-              regionKey,
-              'demo_preferences',
-              'demo_analytics',
-              'demo_marketing',
-            ],
-          });
-
-          setTimeout(() => {
-            location.reload();
-          }, 150);
-        });
+        }, { rootMargin: '200px' });
+        document.querySelectorAll('iframe.lazyload').forEach((iframe) => observer.observe(iframe));
       }());
     </script>
 
-    <script data-consent-category="analytics" src="/demo/js/analytics.js"></script>
-    <script data-consent-category="marketing" src="/demo/js/marketing.js"></script>
-    <script data-consent-category="preferences" src="/demo/js/preferences.js"></script>
-    
-    <script>
-      console.log(navigator.globalPrivacyControl);
-      
-      setTimeout(function() {
-        console.log(navigator.globalPrivacyControl);
-      }, 1);
-    </script>
+    <script src="./js/demo.js"></script>
   </body>
 </html>

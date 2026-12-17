@@ -4,6 +4,7 @@ import { applyDefaultConsent, applyUpdatedConsent, watchDataLayerDuringParse } f
 import { emitConsentEvent, bindConsentTriggers } from './events.js';
 import { createScriptGate } from './script-gate.js';
 import { createEmbedGate, embedAllowanceKey } from './embeds.js';
+import { createStorageGuard, clearRevokedStorage } from './storage-guard.js';
 import { renderConsentUI } from './ui.js';
 import { createStatusTargets } from './status.js';
 
@@ -239,6 +240,14 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
   );
   watchDataLayerDuringParse();
 
+  // Installed first, before any other script on the page can write storage, when the guard is
+  // on in the options or any region rule (each write checks the current options).
+  const guardRequested = options.storageGuard.enabled || Object.values(options.regionOverrides || {})
+    .some((rule) => rule && typeof rule === 'object' && rule.storageGuard);
+  const storageGuard = guardRequested
+    ? createStorageGuard({ getOptions: () => options, isCategoryAllowed: (category) => isCategoryAllowed(state, options, category) })
+    : { blocked: () => [], disconnect: () => {} };
+
   const scriptGate = createScriptGate(
     (category) => isCategoryAllowed(state, options, category),
     { intercept: options.interceptScripts !== false },
@@ -420,6 +429,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
       emitConsentEvent('consent:revoked', { source, state, googleState });
       if (options.reloadOnRevoke) {
         clearClientCookies(buildRevokedCookieFilter(options, previous, state));
+        clearRevokedStorage(options, turnedOff);
         if (typeof location !== 'undefined' && typeof location.reload === 'function') {
           location.reload();
         }
@@ -537,6 +547,8 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
     reset,
     // Embeds: vendors the visitor chose to always allow, and allowing one (as its placeholder does).
     getEmbedAllowances: () => embedGate.allowances(),
+    // Storage writes the guard dropped this page view: [{ type, name, category }].
+    getBlockedStorage: () => storageGuard.blocked(),
     allowEmbed: (vendorId) => embedGate.allowVendor(vendorId),
     saveChoices: (choices) => {
       commitState(applyCategoryChoices(state, choices || {}, options), 'api');
@@ -546,6 +558,7 @@ export async function initAnubis(rawOptions = {}, hooks = {}) {
       unbindTriggers();
       scriptGate.disconnect();
       embedGate.disconnect();
+      storageGuard.disconnect();
       statusTargets.disconnect();
       if (ui && typeof ui.destroy === 'function') {
         ui.destroy();
